@@ -1,0 +1,151 @@
+name: Deploy Datalyzm demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Azure hosting first, then AWS and the frontend
+        required: true
+        type: choice
+        options: [azure, application]
+      apply:
+        description: Apply this revision and, for application, publish the frontend
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: datalyzm-demo-deployment
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_IN_AUTOMATION: 'true'
+      ARM_USE_OIDC: 'true'
+      ARM_USE_CLI: 'false'
+      ARM_USE_AZUREAD: 'true'
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      STATE_ACCOUNT: ${{ vars.AZURE_STATE_ACCOUNT }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_site_storage_account: ${{ vars.AZURE_SITE_ACCOUNT }}
+      TF_VAR_entra_tenant_id: ${{ vars.AZURE_TENANT_ID }}
+      TF_VAR_entra_api_client_id: ${{ vars.ENTRA_API_CLIENT_ID }}
+      TF_VAR_entra_web_client_id: ${{ vars.ENTRA_WEB_CLIENT_ID }}
+      TF_VAR_enable_localhost: ${{ vars.DATALYZM_ENABLE_LOCALHOST || 'false' }}
+      VITE_ENTRA_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      VITE_ENTRA_API_CLIENT_ID: ${{ vars.ENTRA_API_CLIENT_ID }}
+      VITE_ENTRA_WEB_CLIENT_ID: ${{ vars.ENTRA_WEB_CLIENT_ID }}
+      VITE_GA_MEASUREMENT_ID: 'G-TB0CHVN3F5'
+      VITE_GA_DEBUG: ${{ vars.GA_DEBUG || 'false' }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check required repository variables
+        env:
+          DEPLOY_TARGET: ${{ inputs.target }}
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          required=(ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID STATE_ACCOUNT TF_VAR_site_storage_account)
+          if [[ "$DEPLOY_TARGET" == application ]]; then
+            required+=(AWS_ROLE_ARN TF_VAR_entra_api_client_id TF_VAR_entra_web_client_id)
+          fi
+          for variable in "${required[@]}"; do
+            if [[ -z "${!variable:-}" ]]; then
+              echo "::error::Missing configuration for $variable. See docs/STATUS.md."
+              exit 1
+            fi
+          done
+      - uses: hashicorp/setup-terraform@5e8dbf3c6d9deaf4193ca7a8fb23f2ac83bb6c85 # v4.0.0
+        with:
+          terraform_version: '1.14.7'
+          terraform_wrapper: false
+      - name: Authenticate to Azure
+        uses: azure/login@053f7285eb20bf5469ef084617b0b24d3cec53fc # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Initialize Azure state
+        run: |
+          terraform -chdir=infra/azure init -input=false -lockfile=readonly \
+            -backend-config="storage_account_name=$STATE_ACCOUNT" \
+            -backend-config="container_name=tfstate-azure" -backend-config="key=demo.tfstate"
+      - name: Plan Azure hosting
+        if: inputs.target == 'azure'
+        run: terraform -chdir=infra/azure plan -input=false -lock-timeout=2m -out="$RUNNER_TEMP/azure.tfplan"
+      - name: Apply Azure hosting
+        if: inputs.target == 'azure' && inputs.apply
+        run: |
+          terraform -chdir=infra/azure apply -input=false -lock-timeout=2m "$RUNNER_TEMP/azure.tfplan"
+          site_url="$(terraform -chdir=infra/azure output -raw site_url)"
+          printf 'Register this Entra SPA redirect URI after Azure hosting is deployed.\n\n`%s/redirect.html`\n' "${site_url%/}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Read the deployed Azure frontend origin
+        if: inputs.target == 'application'
+        run: |
+          site_url="$(terraform -chdir=infra/azure output -raw site_url)"
+          site_account="$(terraform -chdir=infra/azure output -raw site_account)"
+          printf 'TF_VAR_website_origin=%s\nSITE_URL=%s\nSITE_ACCOUNT=%s\n' \
+            "${site_url%/}" "$site_url" "$site_account" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        if: inputs.target == 'application'
+        with:
+          version: '0.11.3'
+          python-version: '3.13'
+          enable-cache: false
+      - name: Package AWS Lambda artifacts
+        if: inputs.target == 'application'
+        run: uv run --no-project python scripts/package_lambdas.py
+      - name: Authenticate to AWS
+        if: inputs.target == 'application'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-north-1
+          allowed-account-ids: '040832393314'
+      - name: Initialize and plan the AWS application
+        if: inputs.target == 'application'
+        run: |
+          terraform -chdir=infra/aws init -input=false -lockfile=readonly \
+            -backend-config="storage_account_name=$STATE_ACCOUNT" \
+            -backend-config="container_name=tfstate-aws" -backend-config="key=demo.tfstate"
+          terraform -chdir=infra/aws plan -input=false -lock-timeout=2m -out="$RUNNER_TEMP/aws.tfplan"
+      - name: Apply AWS and verify the health and authentication endpoints
+        if: inputs.target == 'application' && inputs.apply
+        run: |
+          terraform -chdir=infra/aws apply -input=false -lock-timeout=2m "$RUNNER_TEMP/aws.tfplan"
+          api="$(terraform -chdir=infra/aws output -raw api_url)"
+          api="${api%/}"
+          printf 'VITE_API_BASE_URL=%s\n' "$api" >> "$GITHUB_ENV"
+          curl -fsS --retry 5 --retry-all-errors --max-time 30 "$api/health"
+          status="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$api/datasets")"
+          test "$status" = 401
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        if: inputs.target == 'application' && inputs.apply
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build and publish the frontend
+        if: inputs.target == 'application' && inputs.apply
+        run: |
+          npm ci --prefix frontend --no-audit --ignore-scripts
+          npm run build --prefix frontend
+          bash scripts/publish_frontend.sh "$SITE_ACCOUNT"
+          curl -fsS --retry 5 --retry-all-errors --max-time 15 -o /dev/null "$SITE_URL"
+          curl -fsS --retry 5 --retry-all-errors --max-time 15 -o /dev/null "${SITE_URL%/}/redirect.html"

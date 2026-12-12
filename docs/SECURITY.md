@@ -1,0 +1,24 @@
+# Security controls
+
+## Identity and access
+
+- The browser uses the single-tenant Datalyzm-Web SPA registration and MSAL authorization code with PKCE. The client IDs and measurement ID are public identifiers. The browser stores its MSAL session cache for the tab and sends only the delegated API access token as a Bearer credential.
+- The AWS API validates RS256, signature, expiry and not-before, tenant-specific issuer, v2 audience, tenant ID, delegated `access_as_user` scope, and the SPA's `azp`. The audience is the API registration's client ID GUID. The `api://…/access_as_user` URI is the scope requested by MSAL. Entra's `api.requestedAccessTokenVersion` controls the version issued for the API. [Microsoft claims validation](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation) · [Microsoft Graph manifest](https://learn.microsoft.com/en-us/entra/identity-platform/reference-microsoft-graph-app-manifest)
+- Data selection and mutations are scoped by `tid:oid` and a generated dataset UUID. A different owner's ID returns `404`. DynamoDB list pagination keeps the caller's partition fixed. Missing or invalid credentials return `401` and insufficient delegated scope or an unapproved client returns `403`.
+- The SPA and API are separate from the existing GitHub deploy identity. The AWS OIDC role's immutable repository-ID subject and the existing Azure federation stay in use. Only the manual deployment job receives a GitHub identity token. The separate unchanged auth-check workflow retains its original permissions.
+
+## Data and upload protocol
+
+- S3 blocks public access, denies insecure transport, and uses SSE-S3. DynamoDB uses its default encryption at rest. The upload URL is a two-minute bearer capability for a generated key, an exact content length, a signed CSV media type, and a conditional create. Use exact configured CORS origins. S3 validates the browser's PUT signature and the analyzer validates the contents independently.
+- The analyzer accepts UTF-8 CSV files up to 2 MiB, 20,000 data rows, 32 columns, and 4,096 characters per field. Whitespace-only fields count as missing. The numeric summary uses finite values. Categorical profiles keep eight entries and an aggregate for the rest. The serialized result is limited to 150,000 bytes.
+- The analysis Lambda signs the canonical result with an HMAC over the owner, dataset ID, and result. The API retrieves the recorded Secrets Manager key version and verifies the signature before serving the result. This detects result changes made through table-only access. The HMAC has no authentication or authorization role.
+- Terraform manages the secret's metadata. A privileged operator seeds a random 32-byte value directly into Secrets Manager. API and analyzer roles can read just this secret. A rotation plan must retain versions referenced by existing analyses or re-sign those results before retiring their keys.
+- App logs record request route templates, status, and dependency error types. Keep raw tokens, presigned query strings, secret values, and CSV data out of logs and evidence. API responses use `Cache-Control: no-store`.
+
+## Operations and privacy
+
+- GitHub scopes the deploy job to `main`. No GitHub Environment is attached to that job. Azure scopes management to the demo web resource group, data writes to that group and two state containers, and keeps the third state container operator-only. AWS deployment and execution policies are defined separately in [IAM bootstrap](../infra/bootstrap/aws/main.tf).
+- Run the demo in the dedicated AWS member account. The API Gateway policy uses regional child-resource paths for stages, routes, and integrations on first creation because the HTTP API ID is assigned by AWS. Direct writes to the API Gateway tag endpoint are excluded. [AWS API Gateway tagging](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-tagging-supported-resources.html)
+- GA4 loads only after an opted-in upload is observed completing in the active dashboard session. The demo build targets the public measurement ID `G-TB0CHVN3F5`. It receives the custom event name plus normal Google tag metadata. The app supplies no dataset ID, filename, dataset or analysis content, user ID, email, or token. Disable enhanced measurement on the stream. Analytics delivery is best effort and consent is unchecked for every upload.
+- A pending or processing entry is shown as failed after ten minutes and can be deleted. S3 event retries are finite. If the analyzer exhausts them after a late PUT, the operator may have to remove an orphan. Check CloudWatch errors and confirm the database and object list agree before cleanup.
+- The HTTP API throttle and file limits reduce accidental demo usage. The AWS and Azure budgets send alerts. Restrict tenant demo access, keep the AWS budget email confirmation current, and tear down unused resources.
