@@ -1,0 +1,7 @@
+region,units,revenue,channel
+North,10,120,Online
+South,7,84,Store
+North,15,180,Online
+West,,60,Store
+South,9,108,Online
+West,12,144,Partner

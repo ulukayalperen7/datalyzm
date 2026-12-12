@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Datalyzm — Signing in</title>
+  </head>
+  <body>
+    <p id="message">Completing Microsoft sign-in…</p>
+    <script type="module">
+      import { broadcastResponseToMainFrame } from '@azure/msal-browser/redirect-bridge'
+      broadcastResponseToMainFrame().catch(() => {
+        document.getElementById('message').textContent = 'Sign-in could not complete. Return to Datalyzm and try again.'
+      })
+    </script>
+  </body>
+</html>
