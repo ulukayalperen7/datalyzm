@@ -35,7 +35,7 @@ Use [retail.csv](samples/retail.csv) for the demonstration.
 
 ## Deployment and evidence
 
-The demo build uses GA4 measurement ID `G-TB0CHVN3F5` for its opt-in completion event. The deployment runbook describes stream setup and DebugView verification.
+The [hosted demo](https://datalyzmweb68a24d37.z16.web.core.windows.net/) uses the [production API](https://cu90csijo8.execute-api.eu-north-1.amazonaws.com/health) and GA4 measurement ID `G-TB0CHVN3F5` for its opt-in completion event. The [status log](docs/STATUS.md#signing-key-and-frontend-on-2026-12-13) records the verified deployment and pending authenticated walkthrough and Realtime evidence.
 
 - [Status and required human actions](docs/STATUS.md)
 - [Bootstrap, deployment, rollback, and cleanup](docs/DEPLOYMENT.md)
