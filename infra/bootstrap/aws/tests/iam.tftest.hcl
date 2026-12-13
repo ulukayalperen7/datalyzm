@@ -26,3 +26,37 @@ run "deployment_role_boundaries" {
     error_message = "The deployment role must not be able to retag other APIs through the tag endpoint."
   }
 }
+
+run "deployed_api_scope" {
+  command = plan
+
+  variables {
+    deployed_api_id = "testapi123"
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for statement in jsondecode(aws_iam_role_policy.deploy.policy).Statement : [
+        for arn in flatten([statement.Resource]) :
+        strcontains(arn, "/apis/testapi123") || strcontains(arn, "%2Fapis%2Ftestapi123")
+      ] if anytrue([for action in flatten([statement.Action]) : startswith(action, "apigateway:")])
+    ]))
+    error_message = "Every API Gateway permission must be pinned to the deployed HTTP API ID."
+  }
+}
+
+run "first_api_deployment" {
+  command = plan
+
+  variables {
+    deployed_api_id = null
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      statement.Sid == "CreateTaggedHttpApi"
+    ])
+    error_message = "An explicitly approved first deployment must be able to create the tagged HTTP API."
+  }
+}

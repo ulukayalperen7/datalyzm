@@ -26,6 +26,17 @@ variable "environment" {
   default = "demo"
 }
 
+variable "deployed_api_id" {
+  description = "Pin API Gateway permissions to the deployed HTTP API. Use null only during an approved first deployment."
+  type        = string
+  default     = "cu90csijo8"
+
+  validation {
+    condition     = var.deployed_api_id == null || can(regex("^[a-z0-9]{10}$", var.deployed_api_id))
+    error_message = "Use the deployed 10-character HTTP API ID, or null for first deployment."
+  }
+}
+
 provider "aws" {
   region              = var.aws_region
   allowed_account_ids = [var.aws_account_id]
@@ -41,6 +52,9 @@ locals {
   table_arn      = format(local.regional_arn, "dynamodb", "table/${local.prefix}-datasets")
   secret_arn     = format(local.regional_arn, "secretsmanager", "secret:${local.prefix}/analysis-integrity-??????")
   gateway_arn    = "arn:aws:apigateway:${var.aws_region}::"
+  http_api_arn   = "${local.gateway_arn}/apis/${coalesce(var.deployed_api_id, "*")}"
+  v2_api_arn     = "${local.gateway_arn}/v2/apis/${coalesce(var.deployed_api_id, "*")}"
+  tag_arn_prefix = "${local.gateway_arn}/tags"
   functions      = toset(["api", "analyzer"])
   lambda_arns    = [for function in local.functions : format(local.regional_arn, "lambda", "function:${local.prefix}-${function}")]
   log_group_arns = [for function in local.functions : format(local.regional_arn, "logs", "log-group:/aws/lambda/${local.prefix}-${function}")]
@@ -95,7 +109,7 @@ resource "aws_iam_role_policy" "deploy" {
   role = "datalyzm-github-deploy"
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = [for statement in [
       {
         Sid       = "PassOnlyProjectRuntimeRolesToLambda"
         Effect    = "Allow"
@@ -176,10 +190,13 @@ resource "aws_iam_role_policy" "deploy" {
         Condition = { StringEquals = { "aws:RequestTag/Project" = "Datalyzm" } }
       },
       {
-        Sid      = "ApplyInitialHttpApiTags"
-        Effect   = "Allow"
-        Action   = "apigateway:POST"
-        Resource = "${local.gateway_arn}/tags/${urlencode("${local.gateway_arn}/v2/apis/")}*"
+        Sid    = "ApplyInitialHttpApiTags"
+        Effect = "Allow"
+        Action = "apigateway:POST"
+        Resource = var.deployed_api_id == null ? ["${local.tag_arn_prefix}/${urlencode("${local.gateway_arn}/v2/apis/")}*"] : [
+          "${local.tag_arn_prefix}/${urlencode(local.v2_api_arn)}",
+          "${local.tag_arn_prefix}/${urlencode("${local.v2_api_arn}/stages/")}*"
+        ]
         Condition = {
           StringEquals = {
             "aws:RequestTag/Project"     = "Datalyzm"
@@ -193,7 +210,7 @@ resource "aws_iam_role_policy" "deploy" {
         Sid      = "TagInitialHttpApiStage"
         Effect   = "Allow"
         Action   = "apigateway:TagResource"
-        Resource = "${local.gateway_arn}/apis/*/stages"
+        Resource = "${local.http_api_arn}/stages"
         Condition = {
           StringEquals = { "aws:RequestedRegion" = var.aws_region }
           StringEqualsIfExists = {
@@ -206,7 +223,7 @@ resource "aws_iam_role_policy" "deploy" {
         Sid       = "ManageTaggedProjectHttpApi"
         Effect    = "Allow"
         Action    = ["apigateway:GET", "apigateway:PATCH", "apigateway:DELETE"]
-        Resource  = "${local.gateway_arn}/apis/*"
+        Resource  = local.http_api_arn
         Condition = { StringEquals = { "aws:ResourceTag/Project" = "Datalyzm" } }
       },
       {
@@ -214,16 +231,21 @@ resource "aws_iam_role_policy" "deploy" {
         Effect = "Allow"
         Action = ["apigateway:GET", "apigateway:POST", "apigateway:PATCH", "apigateway:DELETE"]
         Resource = flatten([for child in ["integrations", "routes", "stages"] : [
-          "${local.gateway_arn}/apis/*/${child}", "${local.gateway_arn}/apis/*/${child}/*"
+          "${local.http_api_arn}/${child}", "${local.http_api_arn}/${child}/*"
         ]])
       },
       {
-        Sid      = "ReadHttpApiTags"
-        Effect   = "Allow"
-        Action   = "apigateway:GET"
-        Resource = "${local.gateway_arn}/tags/*"
+        Sid    = "ReadHttpApiTags"
+        Effect = "Allow"
+        Action = "apigateway:GET"
+        Resource = var.deployed_api_id == null ? ["${local.tag_arn_prefix}/*"] : flatten([
+          for arn in [local.http_api_arn, local.v2_api_arn] : [
+            "${local.tag_arn_prefix}/${urlencode(arn)}",
+            "${local.tag_arn_prefix}/${urlencode("${arn}/stages/")}*"
+          ]
+        ])
       }
-    ]
+    ] : statement if statement.Sid != "CreateTaggedHttpApi" || var.deployed_api_id == null]
   })
   depends_on = [aws_iam_role_policy.runtime]
 }
