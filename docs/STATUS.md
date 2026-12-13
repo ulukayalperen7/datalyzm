@@ -61,6 +61,12 @@ Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submissi
 
 - [PR #7](https://github.com/ulukayalperen7/datalyzm/pull/7) merged the scoped IAM correction and strict eight-resource recovery guard at `aa66960` after both CI jobs passed. The checksum-verified IAM plan applied one inline policy update. Live read-back verified both permissions and the original OIDC trust. Bootstrap retained its lineage and five instances, all leases ended unlocked, and the unchanged AWS application payload still has eleven instances and two taints. The live-policy audit confirmed the expected encoded Stage tag POST while identifying denied Stage PUT and distinct `TagResource` checks as a remaining apply risk. [Recovery commands and authorization evidence](DEPLOYMENT.md#recover-the-partial-aws-application-apply)
 
+## AWS recovery plan review on 2026-12-13
+
+- Verified both active Lambdas against their reviewed configuration and package hashes. The approved untaints cleared only the two flags. The AWS state moved from serial 3 to 5 with eleven instances. Its private pre-change Blob version `2026-12-13T10:31:54.4939664Z` remains Entra-readable.
+- [Guarded OIDC plan-only run](https://github.com/ulukayalperen7/datalyzm/actions/runs/49109216017) stopped on `lambda:GetFunctionCodeSigningConfig` HTTP 403 for both project functions during refresh. A local read-only operator preview with exact deployed ZIPs verified eight additions, eleven no-ops, and zero modifications, deletions, and replacements. The guard rejected unresolved metadata refresh on seven instances. A verified refresh-only plan has zero resource actions and awaits separate approval.
+- [PR #8](https://github.com/ulukayalperen7/datalyzm/pull/8) proposes one IAM policy update covering the exact two Lambda signing-config reads and only the Stockholm API Gateway Stage collection tag action. Both CI jobs passed. Access Analyzer flags the literal Stage action even though the scoped IAM simulation and an AWS expert runtime test support it. The saved policy and state plans remain local. [Verification and recovery order](DEPLOYMENT.md#recover-the-partial-aws-application-apply)
+
 ## Implemented locally
 
 - The React dashboard, MSAL entry and redirect bridge, authenticated FastAPI API, owner-scoped CRUD, private upload protocol, asynchronous Pandas analyzer, and HMAC verification are implemented. The sample produces six rows, four columns, one missing value, and a units mean of 10.6.
@@ -83,7 +89,7 @@ Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submissi
 
 ## Required human actions
 
-1. Authorize the two state-only Lambda untaints and plan-only AWS recovery. Review the resulting plan and the Stage authorization risk before separately authorizing an application apply and frontend publication. [Recovery runbook](DEPLOYMENT.md#recover-the-partial-aws-application-apply)
+1. Review and authorize the scoped IAM correction and the state-only refresh as separate operations. Rerun the guarded plan-only workflow and review the Stage authorization risk before separately authorizing application apply and frontend publication. [Recovery runbook](DEPLOYMENT.md#recover-the-partial-aws-application-apply)
 2. With separate approval, seed the existing Secrets Manager metadata using its exact ARN and the documented scoped operator permissions. Confirm the GA4 stream `G-TB0CHVN3F5`, turn off enhanced measurement, and temporarily enable `GA_DEBUG` before the DebugView check. The hosted Entra settings are verified. [Entra and GA4 steps](DEPLOYMENT.md#4-confirm-entra-configuration-and-enable-ga4)
 3. Run the [ten-minute demonstration](DEMO.md) and fill in the live evidence in the [requirements matrix](REQUIREMENTS.md). Minimum evidence includes the published frontend, a real Entra access token accepted by the AWS API, S3 → Lambda → DynamoDB on a real upload, two-user isolation, deletion, remote state, a successful application deployment workflow, and the GA4 event in DebugView.
 

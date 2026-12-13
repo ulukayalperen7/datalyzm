@@ -282,27 +282,35 @@ Live-policy simulation allowed tagged API creation and read-back, route and inte
 
 `CreateStage` remains a recovery apply risk. The locked provider sends the default tags. The Stockholm CloudFormation Stage schema lists `apigateway:TagResource` alongside POST, and the AWS authorization reference lists PUT for `CreateStage`. Simulation allowed the stage collection POST, stage GET, and POST on the encoded `/v2/apis/<id>/stages/$default` tag path with project tags. It denied the alternate encoded path without `/v2`, stage collection PUT, and the separate `TagResource` action on both tested paths. The simulator cannot establish which dependent checks the live service will make for this stage. Review that risk before approving the recovery apply. [AWS Stage API](https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/apis-apiid-stages.html) · [Locked stage create](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/apigatewayv2/stage.go#L193-L242)
 
-1. Separately approve the two state-only untaints. Both active functions matched the reviewed hashes, role, Python 3.13 x86_64 runtime, handler, timeout, memory, and data environment. The API also matched its three Entra IDs. Record the current application Blob version before the changes and verify the lease and eleven addresses afterward. Azure versioning preserves the predecessor. Use the same authenticated `azurerm` backend and a quiet deployment window.
+The two approved state-only untaints completed on 2026-12-13. Both active functions matched the reviewed hashes, roles, Python 3.13 x86_64 runtime, handler, timeout, memory, and environment. The private pre-change Blob version `2026-12-13T10:31:54.4939664Z` remained accessible through Entra authentication. Comparison normalized the ordering of Terraform's variable check records and found only the two cleared taints and application state serial `3` → `5`. All eleven resources persisted. The AWS IAM and Azure hosting Blob versions matched the untaint preflight.
+
+The [guarded OIDC recovery plan-only run](https://github.com/ulukayalperen7/datalyzm/actions/runs/49109216017) stopped during refresh on HTTP 403 for `lambda:GetFunctionCodeSigningConfig` on both functions. The pinned provider reads signing configuration for ZIP functions in Stockholm even without a configured signing policy. The partial error output is unsuitable for review. A separate local operator preview with hash-verified copies of the deployed Lambda archives reported exactly eight creates and eleven no-ops, with zero remote modifications, deletes, or replacements. The guard rejected the preview because the earlier partial apply left seven refresh-only metadata observations to reconcile. These include Lambda qualified identifiers and defaults, the bucket's already-live policy and CORS, and empty explicit tag maps. [Provider code-signing read](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lambda/function.go#L2090-L2113)
+
+An AWS expert runtime test of a tagged HTTP stage showed that the literal `apigateway:TagResource` on its stage collection resolved the dependent 403. The reviewed example used CloudFormation in another region with automatic deployment disabled. Our proposed permission is only `arn:aws:apigateway:eu-north-1::/apis/*/stages`, restricted to Stockholm and to the Datalyzm project when either tag condition is supplied. It retains an API ID wildcard until AWS assigns the ID. IAM simulation allowed this candidate, rejected a conflicting project, and denied the action on a route collection. Access Analyzer flags the literal action `INVALID_ACTION`. This discrepancy remains a live-service compatibility risk. The current provider makes a tagged `CreateStage` call followed by reads. The proposal excludes generic PUT and tag endpoint grants. Azure read-back confirmed the deployment identity has Blob Data Contributor for publishing in the web group. [AWS expert Stage test](https://repost.aws/questions/QUMw9zvPe8RQ6SiE7YDEKmRQ/http-api-createstage-denies-tagresource-but-iam-access-analyzer-says-the-action-is-invalid) · [Pinned stage provider](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/apigatewayv2/stage.go#L193-L242)
+
+1. Review and separately approve the [two-action IAM proposal](https://github.com/ulukayalperen7/datalyzm/pull/8) and its saved plan. The plan adds `lambda:GetFunctionCodeSigningConfig` on only the two exact project function ARNs and the Stage collection permission above. It contains zero additions, one inline policy update, and zero deletions. SHA-256 is `1d48f4663530b52a5e4519201c24bd6314b109093bcd7b2ffb92c62eabea033a`. Use the authenticated operator session and verify live IAM on approval.
 
    ~~~bash
-   az storage blob show --account-name datalyzmst68a24d37 --container-name tfstate-aws \
-     --name demo.tfstate --auth-mode login --query versionId -o tsv
-   terraform -chdir=infra/aws init -reconfigure -input=false -lockfile=readonly \
-     -backend-config=storage_account_name=datalyzmst68a24d37 \
-     -backend-config=container_name=tfstate-aws -backend-config=key=demo.tfstate
-   terraform -chdir=infra/aws untaint -lock-timeout=2m 'aws_lambda_function.app["api"]'
-   terraform -chdir=infra/aws untaint -lock-timeout=2m 'aws_lambda_function.app["analyzer"]'
+   sha256sum build/aws-recovery-provider-permissions.tfplan
+   terraform -chdir=infra/bootstrap/aws apply -input=false -lock-timeout=2m ../../../build/aws-recovery-provider-permissions.tfplan
+   ~~~
+
+2. Separately approve the state-only refresh plan. `build/aws-recovery-refresh-only.tfplan` has SHA-256 `dbfc6847d38ee3d3dbe4b922090a99b5d9d66798130042ff16db7428758752f1`. It records the seven verified metadata observations and has no managed resource actions or resolved API URL. Verify the private predecessor remains available, then apply only this saved refresh-only plan and confirm the same eleven AWS addresses and released lease.
+
+   ~~~bash
+   sha256sum build/aws-recovery-refresh-only.tfplan
+   terraform -chdir=infra/aws apply -input=false -lock-timeout=2m ../../build/aws-recovery-refresh-only.tfplan
    terraform -chdir=infra/aws state list
    ~~~
 
-2. Dispatch recovery with apply disabled. The JSON guard requires four API Gateway objects, two Lambda invoke permissions, the analyzer retry configuration, and the S3 notification as creates. The eleven existing addresses must be unchanged. Drift, unexpected resources, replacements, updates, and deletions fail the check. If the provider reports refresh-only changes from the partial apply, review that state reconciliation separately.
+3. Dispatch recovery with apply disabled. The JSON guard requires four API Gateway objects, two Lambda invoke permissions, the analyzer retry configuration, and the S3 notification as creates. The eleven existing addresses must be unchanged. Drift, unexpected resources, replacements, updates, and deletions fail the check.
 
    ~~~bash
    gh workflow run deploy.yml --repo ulukayalperen7/datalyzm --ref main \
      -f target=application -f recovery=true -f apply=false
    ~~~
 
-3. Review the actual eight-addition plan and the Stage authorization risk, then obtain separate approval for apply and frontend publication. Dispatch the same reviewed revision and inputs with `apply=true`. The workflow verifies the fresh plan again and applies the same checksum-verified saved file. The default application path retains the nineteen-create requirement.
+4. Review the validated eight-addition OIDC plan and the remaining Stage authorization risk, then obtain separate approval for apply and frontend publication. Dispatch the same reviewed revision and inputs with `apply=true`. The workflow verifies the fresh plan again and applies the same checksum-verified saved file. The default application path retains the nineteen-create requirement.
 
 The private backend lease is released. The two Lambda functions, two log groups, on-demand DynamoDB table, private encrypted S3 bucket and four configurations, and Secrets Manager metadata are recorded in state. API Gateway inventory was empty and S3 had no notification configured. The [Azure HTTPS endpoint](https://datalyzmweb68a24d37.z16.web.core.windows.net/) still returned `404 WebContentNotFound` because the failed apply skipped publishing. The created secret has zero versions. Its metadata alone is about $0.40 gross per month, with any storage or requests additional. The [cost model](COSTS.md) estimates about $0.58 gross for AWS and $0.68 gross across both clouds for the completed demo month.
 
