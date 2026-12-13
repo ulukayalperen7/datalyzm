@@ -1,4 +1,5 @@
 import sys
+from copy import deepcopy
 from io import StringIO
 
 import pytest
@@ -46,6 +47,45 @@ def test_accepts_the_nineteen_reviewed_creates(plan):
 def test_accepts_disabled_localhost_from_workflow_environment(plan):
     plan["variables"]["enable_localhost"]["value"] = "false"
     assert gate.approved(plan)
+
+
+@pytest.fixture
+def recovery_plan(plan):
+    for resource in plan["resource_changes"]:
+        if resource["address"] not in gate.RECOVERY_ADDITIONS:
+            change = resource["change"]
+            change.update(actions=["no-op"], before=deepcopy(change["after"]))
+    return plan
+
+
+def test_recovery_requires_its_explicit_scope(recovery_plan):
+    assert gate.approved(recovery_plan, recovery=True)
+    assert not gate.approved(recovery_plan)
+
+
+def test_recovery_rejects_initial_plan(plan):
+    assert not gate.approved(plan, recovery=True)
+
+
+@pytest.mark.parametrize("actions", [["create"], ["update"], ["delete"], ["delete", "create"]])
+def test_recovery_rejects_any_action_on_the_preserved_scope(recovery_plan, actions):
+    function = next(
+        resource for resource in recovery_plan["resource_changes"]
+        if resource["address"] == 'aws_lambda_function.app["api"]'
+    )
+    function["change"]["actions"] = actions
+    assert not gate.approved(recovery_plan, recovery=True)
+
+
+def test_recovery_rejects_missing_or_changed_preserved_resources(recovery_plan):
+    function = next(
+        resource for resource in recovery_plan["resource_changes"]
+        if resource["address"] == 'aws_lambda_function.app["api"]'
+    )
+    function["change"]["after"]["memory_size"] = 640
+    assert not gate.approved(recovery_plan, recovery=True)
+    recovery_plan["resource_changes"].remove(function)
+    assert not gate.approved(recovery_plan, recovery=True)
 
 
 @pytest.mark.parametrize("actions", [["update"], ["delete"], ["delete", "create"], ["no-op"]])

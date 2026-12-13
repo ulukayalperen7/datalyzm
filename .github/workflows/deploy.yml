@@ -12,6 +12,10 @@ on:
         description: Apply this revision and, for application, publish the frontend
         type: boolean
         default: false
+      recovery:
+        description: Use the reviewed AWS partial-apply recovery scope
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -132,14 +136,25 @@ jobs:
             -backend-config="storage_account_name=$STATE_ACCOUNT" \
             -backend-config="container_name=tfstate-aws" -backend-config="key=demo.tfstate"
           terraform -chdir=infra/aws plan -input=false -lock-timeout=2m -out="$RUNNER_TEMP/aws.tfplan"
+      - name: Verify the AWS recovery plan without applying
+        if: inputs.target == 'application' && inputs.recovery && !inputs.apply
+        shell: bash
+        run: |
+          terraform -chdir=infra/aws show -json "$RUNNER_TEMP/aws.tfplan" |
+            python3 scripts/check_aws_application_plan.py --recovery
       - name: Apply AWS and verify the health and authentication endpoints
         if: inputs.target == 'application' && inputs.apply
         shell: bash
+        env:
+          AWS_RECOVERY: ${{ inputs.recovery }}
         run: |
           set -euo pipefail
           plan="$RUNNER_TEMP/aws.tfplan"
           checksum="$(sha256sum -- "$plan")"
-          terraform -chdir=infra/aws show -json "$plan" | python3 scripts/check_aws_application_plan.py
+          scope=()
+          if [[ "$AWS_RECOVERY" == "true" ]]; then scope+=(--recovery); fi
+          terraform -chdir=infra/aws show -json "$plan" |
+            python3 scripts/check_aws_application_plan.py "${scope[@]}"
           sha256sum --check --status <<< "$checksum"
           terraform -chdir=infra/aws apply -input=false -lock-timeout=2m "$plan"
           api="$(terraform -chdir=infra/aws output -raw api_url)"
