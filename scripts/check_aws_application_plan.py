@@ -52,6 +52,14 @@ API_FUNCTION = 'aws_lambda_function.app["api"]'
 CODE_METADATA = {"code_sha256", "last_modified", "source_code_size", "source_code_hash"}
 
 
+def contains_unknown(value: object) -> bool:
+    if isinstance(value, dict):
+        return any(contains_unknown(item) for item in value.values())
+    if isinstance(value, list):
+        return any(contains_unknown(item) for item in value)
+    return value is not False
+
+
 def approved(plan: object, *, recovery: bool = False, api_package_hash: str | None = None) -> bool:
     if (
         (recovery and api_package_hash is not None)
@@ -111,7 +119,7 @@ def approved(plan: object, *, recovery: bool = False, api_package_hash: str | No
                 change.get("actions") != ["update"]
                 or not isinstance(before, dict)
                 or not isinstance(unknown, dict)
-                or any(value for key, value in unknown.items() if key not in CODE_METADATA)
+                or any(contains_unknown(value) for key, value in unknown.items() if key not in CODE_METADATA)
                 or before.get("source_code_hash") == api_package_hash
                 or after.get("source_code_hash") != api_package_hash
                 or {key: value for key, value in before.items() if key not in CODE_METADATA}
