@@ -35,11 +35,16 @@ jobs:
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           pulls="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open \
             -f head="ulukayalperen7:$HEAD_BRANCH" -f base=main)"
-          read -r number merge base < <(jq -er --arg sha "$HEAD_SHA" '
+          number="$(jq -er --arg sha "$HEAD_SHA" '
             map(select(.head.sha == $sha and .head.repo.id == 1494122667 and .base.repo.id == 1494122667
-                       and .base.ref == "main" and .user.id == 163351170 and .draft == false and .mergeable == true))
-            | if length == 1 then .[0] | [.number, .merge_commit_sha, .base.sha] | @tsv else error("Unreviewable PR") end' <<< "$pulls")
-          [[ "$number" =~ ^[0-9]+$ && "$merge" =~ ^[0-9a-f]{40}$ && "$base" == "$GITHUB_SHA" ]]
+                       and .base.ref == "main" and .user.id == 163351170 and .draft == false))
+            | if length == 1 then .[0].number else error("No eligible open PR at the checked head") end' <<< "$pulls")"
+          [[ "$number" =~ ^[0-9]+$ ]]
+          detail="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number")"
+          read -r merge base < <(jq -er --arg sha "$HEAD_SHA" '
+            select(.mergeable == true and .head.sha == $sha and .state == "open")
+            | [.merge_commit_sha, .base.sha] | @tsv' <<< "$detail")
+          [[ "$merge" =~ ^[0-9a-f]{40}$ && "$base" == "$GITHUB_SHA" ]]
           parents="$(gh api "repos/$GITHUB_REPOSITORY/commits/$merge" --jq '.parents | map(.sha) | join(" ")')"
           [[ "$parents" == "$base $HEAD_SHA" ]]
           tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$merge" --jq '.tree.sha')"
