@@ -51,10 +51,15 @@ def approved(plan: object) -> bool:
         return False
 
     variables = plan.get("variables")
-    if not isinstance(variables, dict) or any(
-        variables.get(name) != {"value": value} for name, value in EXPECTED_VARIABLES.items()
-    ):
+    if not isinstance(variables, dict):
         return False
+    for name, expected in EXPECTED_VARIABLES.items():
+        actual = variables.get(name)
+        # Terraform saves the raw TF_VAR string before converting the typed input to bool.
+        if name == "enable_localhost" and actual == {"value": "false"}:
+            continue
+        if actual != {"value": expected} or type(actual["value"]) is not type(expected):
+            return False
 
     changes = plan.get("resource_changes")
     if not isinstance(changes, list) or len(changes) != len(EXPECTED_RESOURCES):
