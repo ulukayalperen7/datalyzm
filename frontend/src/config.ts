@@ -8,10 +8,16 @@ export function readConfig() {
   if (![tenant, client, audience].every((id) => idPattern.test(id ?? ''))) {
     throw new Error('Configure the Entra tenant, SPA client, and API client identifiers.')
   }
-  const url = URL.parse(env.VITE_API_BASE_URL ?? '')
-  if (!url || url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' &&
+  const invalidApiUrl = 'Configure an HTTPS API URL or a localhost development endpoint.'
+  let url: URL
+  try {
+    url = new URL(env.VITE_API_BASE_URL ?? '')
+  } catch {
+    throw new Error(invalidApiUrl)
+  }
+  if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' &&
       !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) {
-    throw new Error('Configure an HTTPS API URL or a localhost development endpoint.')
+    throw new Error(invalidApiUrl)
   }
   return {
     tenant, client, apiBase: url.href.replace(/\/$/, ''),

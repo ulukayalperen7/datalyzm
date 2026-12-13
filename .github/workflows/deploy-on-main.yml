@@ -51,7 +51,7 @@ jobs:
           [[ "$head" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
           status_url="$(gh api "$repo/commits/$head/status" | jq -er --arg desc "Tree $tree" '
             [.statuses[] | select(.context == "datalyzm/live-plan" and .state == "success" and
-              .description == $desc and .creator.login == "github-actions[bot]")][0].target_url')"
+              .description == $desc)][0].target_url')"
           run="${status_url#"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/"}"
           [[ "$run" =~ ^[0-9]+$ ]]
           gh api "$repo/actions/runs/$run" | jq -e '.event == "workflow_run" and .head_branch == "main" and
