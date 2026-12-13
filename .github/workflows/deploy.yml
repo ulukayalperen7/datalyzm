@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Azure hosting first, then AWS and the frontend
+        description: Deploy Azure hosting, deploy AWS, or publish only the existing frontend
         required: true
         type: choice
-        options: [azure, application]
+        options: [azure, application, frontend]
       apply:
         description: Apply infrastructure from this revision
         type: boolean
@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       publish_frontend:
-        description: Publish the Azure frontend after successful AWS apply
+        description: Publish the Azure frontend for the frontend target or after successful AWS apply
         type: boolean
         default: false
 
@@ -72,11 +72,23 @@ jobs:
       - name: Check required repository variables
         env:
           DEPLOY_TARGET: ${{ inputs.target }}
+          APPLY: ${{ inputs.apply }}
+          RECOVERY: ${{ inputs.recovery }}
+          API_PACKAGE_UPDATE: ${{ inputs.api_package_update }}
+          PUBLISH_FRONTEND: ${{ inputs.publish_frontend }}
           AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
         run: |
           required=(ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID STATE_ACCOUNT TF_VAR_site_storage_account)
           if [[ "$DEPLOY_TARGET" == application ]]; then
-            required+=(AWS_ROLE_ARN TF_VAR_entra_api_client_id TF_VAR_entra_web_client_id)
+            required+=(AWS_ROLE_ARN)
+          elif [[ "$DEPLOY_TARGET" == frontend ]]; then
+            if [[ "$APPLY" != false || "$RECOVERY" != false || "$API_PACKAGE_UPDATE" != false || "$PUBLISH_FRONTEND" != true ]]; then
+              echo '::error::The frontend target requires explicit publication with all infrastructure operations disabled.'
+              exit 1
+            fi
+          fi
+          if [[ "$DEPLOY_TARGET" == application || "$DEPLOY_TARGET" == frontend ]]; then
+            required+=(TF_VAR_entra_api_client_id TF_VAR_entra_web_client_id)
           fi
           for variable in "${required[@]}"; do
             if [[ -z "${!variable:-}" ]]; then
@@ -115,12 +127,33 @@ jobs:
           site_url="$(terraform -chdir=infra/azure output -raw site_url)"
           printf 'Register this Entra SPA redirect URI after Azure hosting is deployed.\n\n`%s/redirect.html`\n' "${site_url%/}" >> "$GITHUB_STEP_SUMMARY"
       - name: Read the deployed Azure frontend origin
-        if: inputs.target == 'application'
+        if: inputs.target == 'application' || inputs.target == 'frontend'
         run: |
           site_url="$(terraform -chdir=infra/azure output -raw site_url)"
           site_account="$(terraform -chdir=infra/azure output -raw site_account)"
           printf 'TF_VAR_website_origin=%s\nSITE_URL=%s\nSITE_ACCOUNT=%s\n' \
             "${site_url%/}" "$site_url" "$site_account" >> "$GITHUB_ENV"
+      - name: Verify the deployed endpoints for publication only
+        if: inputs.target == 'frontend'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SITE_ACCOUNT" = "$TF_VAR_site_storage_account"
+          [[ "$SITE_URL" =~ ^https://$SITE_ACCOUNT\.z[0-9]+\.web\.core\.windows\.net/$ ]]
+          terraform -chdir=infra/aws init -input=false -lockfile=readonly \
+            -backend-config="storage_account_name=$STATE_ACCOUNT" \
+            -backend-config="container_name=tfstate-aws" -backend-config="key=demo.tfstate"
+          api="$(terraform -chdir=infra/aws output -raw api_url)"
+          api="${api%/}"
+          [[ "$api" =~ ^https://[a-z0-9]{10}\.execute-api\.eu-north-1\.amazonaws\.com$ ]]
+          curl -fsS --max-time 30 "$api/health" | jq -e '.status == "ok"' > /dev/null
+          status="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$api/datasets")"
+          test "$status" = 401
+          curl -fsS --max-time 30 -X OPTIONS "$api/datasets" \
+            -H "Origin: $TF_VAR_website_origin" -H 'Access-Control-Request-Method: GET' \
+            -H 'Access-Control-Request-Headers: authorization' -D - -o /dev/null |
+            tr -d '\r' | grep -Fix "access-control-allow-origin: $TF_VAR_website_origin"
+          printf 'VITE_API_BASE_URL=%s\n' "$api" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         if: inputs.target == 'application'
         with:
@@ -183,12 +216,12 @@ jobs:
             -H 'Access-Control-Request-Headers: authorization' -D - -o /dev/null |
             tr -d '\r' | grep -Fix "access-control-allow-origin: $TF_VAR_website_origin"
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        if: inputs.target == 'application' && inputs.apply && inputs.publish_frontend
+        if: inputs.publish_frontend && (inputs.target == 'frontend' || (inputs.target == 'application' && inputs.apply))
         with:
           node-version: '22'
           package-manager-cache: false
       - name: Build and publish the frontend
-        if: inputs.target == 'application' && inputs.apply && inputs.publish_frontend
+        if: inputs.publish_frontend && (inputs.target == 'frontend' || (inputs.target == 'application' && inputs.apply))
         run: |
           npm ci --prefix frontend --no-audit --ignore-scripts
           npm run build --prefix frontend
