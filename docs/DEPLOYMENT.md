@@ -274,9 +274,40 @@ The initial application apply uses Terraform JSON to verify exactly 19 reviewed 
 
 AWS returned HTTP 403 for the GitHub deployment role in Stockholm. Both Lambda creates succeeded at AWS, but the provider's post-create `lambda:ListVersionsByFunction` read was denied on `arn:aws:lambda:eu-north-1:040832393314:function:datalyzm-demo-api` and `arn:aws:lambda:eu-north-1:040832393314:function:datalyzm-demo-analyzer`. `CreateApi` also required `apigateway:POST` on `arn:aws:apigateway:eu-north-1::/tags/arn%3Aaws%3Aapigateway%3Aeu-north-1%3A%3A%2Fv2%2Fapis%2F*` for the tagged API creation. The earlier IAM simulation checked the `/apis` collection and missed this additional authorization. [Lambda authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_lambda.html) · [API Gateway tags endpoint](https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/tags-resource-arn.html)
 
-1. Review a separate IAM bootstrap plan limited to the existing `datalyzm-demo-resources` inline policy. Scope the Lambda list action to the two exact function ARNs. Review the observed API Gateway tag-on-create path as a separate Stockholm statement, with the project request tag condition checked before apply. Keep the existing `/apis` project tag requirement. Any remaining first-create wildcard requires review and removal once the API ID is known. If further stage tag authorization is required, capture the actual denied action and resource before expanding the proposed scope.
-2. Review the saved Lambda packages and configuration against the live active functions. The state records both functions as tainted despite matching package hashes and successful AWS status. Separately approve clearing those two taint flags if preserving the functions is appropriate, then verify the remote lease and state. Preserve the state version before making this change.
-3. Generate a fresh recovery plan after approved IAM and state work. The remaining eight logical resources are four API Gateway objects, two invocation permissions, the analyzer retry configuration, and the S3 notification. Verify exact actions from JSON, including that the existing eleven resources have no destructive changes. The initial 19-create guard stops a repeat apply. Approve the actual recovery scope and its guard before running the `application` apply and frontend publish again.
+The [recovery proposal](https://github.com/ulukayalperen7/datalyzm/pull/7) has an operator-only saved plan at `build/datalyzm-iam-recovery.tfplan`. It proposes **zero additions, one in-place update, and zero deletions** on `datalyzm-github-deploy/datalyzm-demo-resources`. SHA-256 is `05e137558125d79de69c76646d9ef273495d8fd7beea937a7d5c4da3d34b4e64`. Terraform refreshed computed inline-policy inventory and empty explicit tags on the two runtime roles, which are no-ops in the plan. The private lease ended unlocked, and comparison against the prior bootstrap Blob version confirmed the state payload matched. The application state still held eleven instances, including both tainted Lambdas.
+
+The added API Gateway grant is POST-only on the encoded Stockholm ARN above. It requires `Project=Datalyzm`, `Environment=demo`, and `ManagedBy=Terraform` in request tags and restricts `aws:TagKeys` to those three keys when supplied. The generated ID requires the suffix wildcard. The pattern can match other V2 API paths with that prefix if the requested tag conditions are met, so keep this initial grant in the dedicated account and remove or narrow it once the ID exists. The API inventory was empty. The existing permission for tagged creation on `/apis` stays in place. IAM Access Analyzer returned no findings on the two changed statements. Simulation allowed the encoded path with the expected request tags and denied it without those tags. The service must still supply the request-tag context during the live dependent check.
+
+The locked AWS provider reads Lambda versions after creation and passes tags to both `CreateApi` and `CreateStage`. The existing scopes cover the Lambda invoke permissions, analyzer invoke configuration, S3 notification registration, and API child collection operations. Tagged stage creation may require a separate authorization check. The failed run never reached it, and the proposed plan includes only the observed tag authorization scope. Capture the exact denied action and ARN if AWS rejects the stage create. [AWS API Gateway authorization](https://docs.aws.amazon.com/service-authorization/latest/reference/list_apigatewayv2.html) · [Locked Lambda read](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/lambda/function.go#L2073-L2085) · [Locked stage create](https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/apigatewayv2/stage.go#L193-L242)
+
+1. Separately approve the IAM correction. From the configured operator session in [section 2](#2-bootstrap-aws-iam-as-an-operator), verify the checksum and use the recorded plan. Read back the inline policy and preserve the existing OIDC trust.
+
+   ~~~bash
+   sha256sum build/datalyzm-iam-recovery.tfplan
+   terraform -chdir=infra/bootstrap/aws apply -input=false -lock-timeout=2m ../../../build/datalyzm-iam-recovery.tfplan
+   ~~~
+
+2. Independently approve the two state-only untaints. Both active functions matched the reviewed hashes, role, Python 3.13 x86_64 runtime, handler, timeout, memory, and data environment. The API also matched its three Entra IDs. Record the current application Blob version before the changes and verify the lease and eleven addresses afterward. Azure versioning preserves the predecessor. Use the same authenticated `azurerm` backend and a quiet deployment window.
+
+   ~~~bash
+   az storage blob show --account-name datalyzmst68a24d37 --container-name tfstate-aws \
+     --name demo.tfstate --auth-mode login --query versionId -o tsv
+   terraform -chdir=infra/aws init -reconfigure -input=false -lockfile=readonly \
+     -backend-config=storage_account_name=datalyzmst68a24d37 \
+     -backend-config=container_name=tfstate-aws -backend-config=key=demo.tfstate
+   terraform -chdir=infra/aws untaint -lock-timeout=2m 'aws_lambda_function.app["api"]'
+   terraform -chdir=infra/aws untaint -lock-timeout=2m 'aws_lambda_function.app["analyzer"]'
+   terraform -chdir=infra/aws state list
+   ~~~
+
+3. After the reviewed guard is merged, dispatch recovery with apply disabled. The JSON guard requires four API Gateway objects, two Lambda invoke permissions, the analyzer retry configuration, and the S3 notification as creates. The eleven existing addresses must be unchanged. Drift, unexpected resources, replacements, updates, and deletions fail the check. If the provider reports refresh-only changes from the partial apply, review that state reconciliation separately.
+
+   ~~~bash
+   gh workflow run deploy.yml --repo ulukayalperen7/datalyzm --ref main \
+     -f target=application -f recovery=true -f apply=false
+   ~~~
+
+4. Review the actual eight-addition plan and obtain separate approval for apply and frontend publication. Dispatch the same reviewed revision and inputs with `apply=true`. The workflow verifies the fresh plan again and applies the same checksum-verified saved file. The default application path retains the nineteen-create requirement.
 
 The private backend lease is released. The two Lambda functions, two log groups, on-demand DynamoDB table, private encrypted S3 bucket and four configurations, and Secrets Manager metadata are recorded in state. API Gateway inventory was empty and S3 had no notification configured. The [Azure HTTPS endpoint](https://datalyzmweb68a24d37.z16.web.core.windows.net/) still returned `404 WebContentNotFound` because the failed apply skipped publishing. The created secret has zero versions. Its metadata alone is about $0.40 gross per month, with any storage or requests additional. The [cost model](COSTS.md) estimates about $0.58 gross for AWS and $0.68 gross across both clouds for the completed demo month.
 
