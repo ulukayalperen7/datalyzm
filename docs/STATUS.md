@@ -2,11 +2,48 @@
 
 Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submission is due December 13, 2026, at 23:59 Türkiye time.
 
+## Cloud preflight on 2026-12-13
+
+- [PR #1](https://github.com/ulukayalperen7/datalyzm/pull/1) merged to `main` at `0d0e5a00e9f180f8bc8bd0717243a9e7dc638830` after both PR checks passed. Local `main` was fast-forwarded and [post-merge CI passed](https://github.com/ulukayalperen7/datalyzm/actions/runs/49029798090). Git confirms the existing cloud auth check matches the original revision.
+- Authenticated AWS STS confirmed member account `040832393314`. The S3, Lambda, DynamoDB, API Gateway, Secrets Manager, and CloudWatch Logs read probes succeeded in `eu-north-1`. Lambda reported five concurrent executions, all unreserved. The existing `datalyzm-github-deploy` role resolved. Create-time checks remain pending.
+- The AWS member-account budgets query returned no visible entries. Credit balance, eligible products, and budget email confirmation still require the billing account's console. The [preflight runbook](DEPLOYMENT.md#0-verify-operator-access-and-billing) lists the billing checks.
+- Azure confirmed tenant `5028863c-4ab2-4b1e-a0a0-f97fc4963c82` and Enabled subscription `68a24d37-0e0c-4f9c-883d-7d512a69fbd1`. Microsoft.Storage is registered. Both resource groups are absent, and the signed name checks found `datalyzmst68a24d37` and `datalyzmweb68a24d37` available. Azure listed all six expected resource and RBAC write actions. The existing deployment service principal resolved to object ID `38a63cbc-758e-4750-8e65-8c6358a8d538`.
+- Azure bootstrap resource creation, scoped Azure role assignments, and AWS IAM apply each require separate approval. The state-only Azure estimate is below $0.01 gross per month at the stated assumptions. IAM has no usage fee. The full demo estimate is about $0.68 gross per month before credits.
+
+## Azure boundary A on 2026-12-13
+
+- Verified the approved tenant and enabled subscription, and confirmed North Europe in the subscription's locations list before creation. Both project-tagged resource groups exist in North Europe. The state group contains only `datalyzmst68a24d37`, and the web group is empty.
+- Verified the account is Hot Standard LRS StorageV2 with HTTPS-only transport, TLS 1.2 minimum, shared-key authentication disabled, and anonymous Blob access disabled. Versioning and seven-day soft delete are enabled for blobs and containers.
+- ARM lists exactly three private containers, `tfstate-azure`, `tfstate-aws`, and `tfstate-bootstrap`. The resumed run reused the already created resource groups and account after validating them.
+- Before boundary B, Entra-authenticated Blob listings were denied on all three containers. The ARM permission read at `tfstate-azure` confirmed the operator lacked the Blob read DataAction.
+- The state-only estimate remains below $0.01/month gross under the documented usage assumptions. Billing actuals are pending. The resource inventory matches boundary A.
+
+## Azure boundary B
+
+- Created and verified the custom Datalyzm Demo Static Site Manager role scoped only to `datalyzm-demo-web-rg` and all seven approved role assignments. The signed-in operator received Storage Blob Data Contributor on all three state containers. The existing deployment service principal received Blob data access on `tfstate-azure`, `tfstate-aws`, and the web group, plus the custom role on the web group.
+- Read-back confirmed the operator is the only direct assignee at `tfstate-bootstrap`. The deployment principal had no direct or inherited scope assignment there.
+- Entra-authenticated listing for the Terraform state prefix passed in all three containers. ARM effective permissions confirmed Blob read, write, and delete for the operator in each container. The probes used suppressed output and performed no state writes. Live OIDC Blob access for the deployment principal is pending.
+
+## AWS IAM bootstrap on 2026-12-13
+
+- Verified the enabled Azure subscription and initialized `infra/bootstrap/aws` with the Entra-authenticated `azurerm` backend on `datalyzmst68a24d37/tfstate-bootstrap/demo.tfstate`. Terraform reused the locked AWS provider and validation passed.
+- Verified Azure state locking directly on `demo.tfstate`. Azure rejected a competing finite lease with `LeaseAlreadyPresent`. The probe lease was released and Azure reported the blob unlocked. The verification read no state contents.
+- The refreshed `datalyzm-operator` session verified member account `040832393314` through STS. Live trust on `datalyzm-github-deploy` retained the exact GitHub OIDC provider, audience, and immutable-ID subject for this repository's `main` branch.
+- Boundary C applied the checksum-verified `build/datalyzm-iam.tfplan` to account `040832393314` with `eu-north-1` configured. Terraform reported five additions, zero changes, and zero deletions. Both `datalyzm-demo-api-execution` and `datalyzm-demo-analyzer-execution` matched their planned Lambda-only trust and `project-runtime` inline policy. Live `datalyzm-demo-resources` on `datalyzm-github-deploy` matched the plan, including `iam:PassRole` on the two exact execution-role ARNs with `iam:PassedToService = lambda.amazonaws.com`. The complete GitHub OIDC trust matched its pre-apply document. The Azure backend listed the five expected resource addresses and ended unlocked.
+- Pending security hardening after the first AWS application deployment. Replace the regional child-resource wildcard with the deployed API ID, review and separately approve the IAM change, then verify a GitHub OIDC plan and an approved deployment that updates an API Gateway child resource. [Scope and verification steps](DEPLOYMENT.md#5-plan-and-deploy-the-application)
+
+## Azure hosting plan on 2026-12-13
+
+- Verified the Azure subscription, private state account, available public-site account name, and both single-tenant Entra application IDs. GitHub read-back confirmed the five new repository variables and the three existing OIDC values. [Configuration](DEPLOYMENT.md#3-configure-github-and-deploy-azure)
+- [The approved plan-only run](https://github.com/ulukayalperen7/datalyzm/actions/runs/49082867562) passed both CI jobs, Azure OIDC login, and remote backend initialization on `main`. The complete plan showed two additions, zero changes, and zero deletions. It scopes a Hot Standard LRS site account and static website configuration to `datalyzm-demo-web-rg` in North Europe. Both apply steps, the AWS steps, and frontend publishing were skipped.
+- Post-run read-back matched the original state account, Blob service security settings, private container settings, and AWS and IAM bootstrap state metadata. The workflow initialized `tfstate-azure/demo.tfstate` with a 181-byte state file containing zero resources and outputs. Its lease was unlocked, and the North Europe web group remained empty.
+- The API app's token version is unset. The SPA requests the correct delegated API scope and currently has only `http://localhost:5173` as a redirect URI. The v2 setting and exact hosted redirect URIs remain pending for the live sign-in test. [Entra configuration](DEPLOYMENT.md#4-confirm-entra-configuration-and-enable-ga4)
+
 ## Implemented locally
 
 - The React dashboard, MSAL entry and redirect bridge, authenticated FastAPI API, owner-scoped CRUD, private upload protocol, asynchronous Pandas analyzer, and HMAC verification are implemented. The sample produces six rows, four columns, one missing value, and a units mean of 10.6.
 - AWS and Azure application Terraform, operator IAM bootstrap, private state configuration, dependency lockfiles, push/PR CI, and manual main-branch deployment workflows are in place.
-- The existing `cloud-auth-check.yml` was preserved byte-for-byte according to Git. The operator reported a prior pass of both OIDC jobs. The Azure check used `allow-no-subscriptions: true`. Deployment authorization is still pending.
+- The existing `cloud-auth-check.yml` was preserved byte-for-byte according to Git. The operator reported a prior pass of both OIDC jobs. The Azure check used `allow-no-subscriptions: true`. The Azure hosting plan later passed with the scoped Azure deployment identity. The AWS application workflow run remains pending.
 
 ## Verification
 
@@ -24,11 +61,7 @@ Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submissi
 
 ## Required human actions
 
-1. Follow [Azure bootstrap](DEPLOYMENT.md#1-bootstrap-azure-state-and-site-access) to create the two North Europe resource groups and private state account. The three container names are `tfstate-azure`, `tfstate-aws`, and `tfstate-bootstrap`. Resolve the service principal object ID from deployment app client ID `54db8307-77c2-4fc1-8991-e8b780bfc532`. Grant the dedicated web-scoped custom role and the documented Blob data roles. Keep the IAM bootstrap container operator-only.
-2. In the AWS Hello World member account `040832393314`, use temporary operator credentials in `eu-north-1`. Check `aws lambda get-account-settings --region eu-north-1`, then review and apply the [IAM bootstrap](DEPLOYMENT.md#2-bootstrap-aws-iam-as-an-operator). It creates two execution roles and adds the scoped resource policy to the existing `datalyzm-github-deploy` role. The AWS account verification and budget email confirmation are still pending. If AWS refuses a service call, record its exact error and region.
-3. After reviewing and authorizing the repository changes, merge them to `main`. Set `AZURE_SUBSCRIPTION_ID=68a24d37-0e0c-4f9c-883d-7d512a69fbd1`, the chosen `AZURE_STATE_ACCOUNT` and `AZURE_SITE_ACCOUNT`, `ENTRA_API_CLIENT_ID=7794f600-f0e8-4025-93af-25f8f3325dff`, and `ENTRA_WEB_CLIENT_ID=c165a626-1212-4150-afa2-d990f4dd2fcf`. The pre-commit review verified the values of the three existing OIDC variables and found these five deployment variables missing. Review a plan-only `azure` dispatch before authorizing its apply. [GitHub variables and deployment](DEPLOYMENT.md#3-configure-github-and-deploy-azure)
-4. Confirm the API manifest has `api.requestedAccessTokenVersion=2` and the SPA has the existing delegated scope. Add the exact redirect bridge URI from the Azure workflow summary and the documented sign-out URI. Add localhost URIs if testing locally. Confirm the GA4 stream `G-TB0CHVN3F5`, turn off enhanced measurement, and temporarily enable `GA_DEBUG`. The frontend deployment supplies the measurement ID. [Entra and GA4 steps](DEPLOYMENT.md#4-confirm-entra-configuration-and-enable-ga4)
-5. Review a plan-only `application` dispatch before authorizing its apply. Copy the exact `analysis_secret_arn` and run `uv run python scripts/seed_analysis_key.py --secret-arn "$analysis_secret_arn" --profile "$AWS_PROFILE"` with the documented two Secrets Manager permissions. Seed the secret before uploading. [Deployment and secret setup](DEPLOYMENT.md#5-plan-and-deploy-the-application)
-6. Run the [ten-minute demonstration](DEMO.md) and fill in the live evidence in the [requirements matrix](REQUIREMENTS.md). Minimum evidence includes Azure hosting, a real Entra access token accepted by the AWS API, S3 → Lambda → DynamoDB on a real upload, two-user isolation, deletion, remote state, a successful GitHub deployment, and the GA4 event in DebugView.
-
-Feature-branch review precedes deployment. Live authorization, deployment, and GA4 receipt are pending.
+1. Review the verified Azure hosting plan and separately approve `target=azure`, `apply=true` on `main` at the reviewed revision. This is the next resource creation boundary. [GitHub variables and deployment](DEPLOYMENT.md#3-configure-github-and-deploy-azure)
+2. Set `api.requestedAccessTokenVersion=2` on the API app. Add the exact redirect bridge URI from the Azure workflow summary and the documented sign-out URI. Add the exact localhost bridge URI if testing locally. Confirm the GA4 stream `G-TB0CHVN3F5`, turn off enhanced measurement, and temporarily enable `GA_DEBUG`. The frontend deployment supplies the measurement ID. [Entra and GA4 steps](DEPLOYMENT.md#4-confirm-entra-configuration-and-enable-ga4)
+3. Review a plan-only `application` dispatch before authorizing its apply. Copy the exact `analysis_secret_arn` and run `uv run python scripts/seed_analysis_key.py --secret-arn "$analysis_secret_arn" --profile "$AWS_PROFILE"` with the documented two Secrets Manager permissions. Seed the secret before uploading. [Deployment and secret setup](DEPLOYMENT.md#5-plan-and-deploy-the-application)
+4. Run the [ten-minute demonstration](DEMO.md) and fill in the live evidence in the [requirements matrix](REQUIREMENTS.md). Minimum evidence includes Azure hosting, a real Entra access token accepted by the AWS API, S3 → Lambda → DynamoDB on a real upload, two-user isolation, deletion, remote state, a successful GitHub deployment, and the GA4 event in DebugView.
