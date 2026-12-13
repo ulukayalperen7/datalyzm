@@ -59,7 +59,7 @@ Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submissi
 - The AWS state recorded 11 approved addresses and ended unlocked. Both Python 3.13 x86_64 Lambdas were active with the approved roles, matching package hashes, and no reserved or provisioned concurrency. Terraform marked both tainted after its denied reads. All five account concurrency slots remained shared. The Azure hosting and IAM bootstrap blob versions matched preflight.
 - Read-back verified two seven-day log groups, an active on-demand DynamoDB table, the private SSE-S3 dataset bucket, its exact Azure-origin PUT CORS, and HTTPS and conditional-write denies. Anonymous S3 access returned `403`. The secret metadata exists with zero versions at `arn:aws:secretsmanager:eu-north-1:040832393314:secret:datalyzm-demo/analysis-integrity-GQTOF6`. API Gateway inventory and the S3 notification configuration were empty. The Azure site still returned `404 WebContentNotFound` after frontend publication was skipped.
 
-- [PR #7](https://github.com/ulukayalperen7/datalyzm/pull/7) prepares the scoped IAM correction and strict eight-resource recovery guard. The saved IAM plan has one inline policy update. Both Lambda configurations were independently verified against the reviewed deployment before proposing state-only untaint. The bootstrap state payload matched its prior Blob version and the application state still has eleven instances and two taints. All 41 focused tests and both PR CI jobs passed. IAM apply, taint changes, and live recovery planning remain pending. [Recovery commands](DEPLOYMENT.md#recover-the-partial-aws-application-apply)
+- [PR #7](https://github.com/ulukayalperen7/datalyzm/pull/7) merged the scoped IAM correction and strict eight-resource recovery guard at `aa66960` after both CI jobs passed. The checksum-verified IAM plan applied one inline policy update. Live read-back verified both permissions and the original OIDC trust. Bootstrap retained its lineage and five instances, all leases ended unlocked, and the unchanged AWS application payload still has eleven instances and two taints. The live-policy audit confirmed the expected encoded Stage tag POST while identifying denied Stage PUT and distinct `TagResource` checks as a remaining apply risk. [Recovery commands and authorization evidence](DEPLOYMENT.md#recover-the-partial-aws-application-apply)
 
 ## Implemented locally
 
@@ -83,6 +83,13 @@ Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submissi
 
 ## Required human actions
 
-1. Review and separately authorize the scoped IAM correction and recovery of the two tainted functions. Review the resulting AWS recovery plan before authorizing its apply and frontend publishing. [Recovery runbook](DEPLOYMENT.md#recover-the-partial-aws-application-apply)
+1. Authorize the two state-only Lambda untaints and plan-only AWS recovery. Review the resulting plan and the Stage authorization risk before separately authorizing an application apply and frontend publication. [Recovery runbook](DEPLOYMENT.md#recover-the-partial-aws-application-apply)
 2. With separate approval, seed the existing Secrets Manager metadata using its exact ARN and the documented scoped operator permissions. Confirm the GA4 stream `G-TB0CHVN3F5`, turn off enhanced measurement, and temporarily enable `GA_DEBUG` before the DebugView check. The hosted Entra settings are verified. [Entra and GA4 steps](DEPLOYMENT.md#4-confirm-entra-configuration-and-enable-ga4)
 3. Run the [ten-minute demonstration](DEMO.md) and fill in the live evidence in the [requirements matrix](REQUIREMENTS.md). Minimum evidence includes the published frontend, a real Entra access token accepted by the AWS API, S3 → Lambda → DynamoDB on a real upload, two-user isolation, deletion, remote state, a successful application deployment workflow, and the GA4 event in DebugView.
+
+## Mandatory submission closeout
+
+- Configure real Terraform plans on pull requests and automatic deployment for reviewed merges to `main` through scoped OIDC. The current deployment is manually dispatched. Review PR planning credentials and trust separately before giving any pull request workflow cloud access.
+- Verify live Microsoft Entra sign-in, database CRUD, CSV upload, event-driven analysis, and the custom event in GA4 Realtime. Record the demo before cleanup.
+- Review the README against every instructor requirement. Include actual cost screenshots and justify the operator-created resources and permissions.
+- Clean the repository, scan the full Git history for secrets, and run separately approved infrastructure teardown after the demo recording. Verify the cleanup and billing afterward.
