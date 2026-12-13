@@ -43,10 +43,20 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
-          head="$(gh api "$repo/commits/$GITHUB_SHA/pulls" | jq -er --arg sha "$GITHUB_SHA" '
-            map(select(.base.ref == "main" and .base.repo.id == 1494122667 and .head.repo.id == 1494122667
-                       and .merge_commit_sha == $sha and .merged_at != null and .user.id == 163351170))
-            | if length == 1 then .[0].head.sha else error("No reviewed main merge") end')"
+          head=''
+          # GitHub can enqueue the push before the commit-to-PR association is visible in REST.
+          for attempt in {1..12}; do
+            head="$(gh api "$repo/commits/$GITHUB_SHA/pulls" | jq -r --arg sha "$GITHUB_SHA" '
+              map(select(.base.ref == "main" and .base.repo.id == 1494122667 and .head.repo.id == 1494122667
+                         and .merge_commit_sha == $sha and .merged_at != null and .user.id == 163351170))
+              | if length == 1 then .[0].head.sha else empty end')"
+            if [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then break; fi
+            if [[ "$attempt" != 12 ]]; then sleep 5; fi
+          done
+          if [[ ! "$head" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::No reviewed pull request associated with this main commit.'
+            exit 1
+          fi
           tree="$(gh api "$repo/git/commits/$GITHUB_SHA" --jq '.tree.sha')"
           [[ "$head" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
           status_url="$(gh api "$repo/commits/$head/status" | jq -er --arg desc "Tree $tree" '
