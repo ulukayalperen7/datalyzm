@@ -46,11 +46,17 @@ Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submissi
 - Live read-back verified the one North Europe `datalyzmweb68a24d37` Hot Standard LRS account, HTTPS-only, TLS 1.2, default OAuth, disabled shared keys and anonymous Blob access, and static hosting of `index.html`. The [HTTPS site](https://datalyzmweb68a24d37.z16.web.core.windows.net/) returned `404 WebContentNotFound` pending frontend publication.
 - The private state account and three containers matched preflight. Azure state had two managed resources, one endpoint data read, two matching outputs, and an unlocked lease. AWS and IAM bootstrap state metadata matched preflight.
 
+## AWS application plan on 2026-12-13
+
+- The [application plan-only workflow](https://github.com/ulukayalperen7/datalyzm/actions/runs/49096382791) passed CI, Azure and AWS OIDC, Azure origin read, Linux Lambda packaging, and AWS planning. The reviewed plan for `040832393314` in `eu-north-1` has 19 additions, zero changes, and zero deletions. Both applies and frontend publishing were skipped. The private AWS state blob was initialized with zero resources and outputs and ended unlocked.
+- Read-only Lambda account settings reported five concurrent executions, all shared, and zero functions. The plan leaves both functions unreserved. IAM simulation confirmed Lambda-only `iam:PassRole`, tagged API creation in Stockholm, and separation of secret metadata permissions from secret value access. The simulator's API Gateway probe required the request region to match the deployment. Live create-time authorization remains pending.
+- Reviewed the exact Azure-origin CORS, private encrypted S3 configuration, Lambda roles and timeouts, DynamoDB on-demand mode, Entra validation in FastAPI, and the single Secrets Manager metadata resource. No plan blocker was identified. [Plan details and approval boundary](DEPLOYMENT.md#5-plan-and-deploy-the-application)
+
 ## Implemented locally
 
 - The React dashboard, MSAL entry and redirect bridge, authenticated FastAPI API, owner-scoped CRUD, private upload protocol, asynchronous Pandas analyzer, and HMAC verification are implemented. The sample produces six rows, four columns, one missing value, and a units mean of 10.6.
 - AWS and Azure application Terraform, operator IAM bootstrap, private state configuration, dependency lockfiles, push/PR CI, and manual main-branch deployment workflows are in place.
-- The existing `cloud-auth-check.yml` was preserved byte-for-byte according to Git. The operator reported a prior pass of both OIDC jobs. The Azure check used `allow-no-subscriptions: true`. The Azure hosting plan later passed with the scoped Azure deployment identity. The AWS application workflow run remains pending.
+- The existing `cloud-auth-check.yml` was preserved byte-for-byte according to Git. The operator reported a prior pass of both OIDC jobs. The Azure check used `allow-no-subscriptions: true`. The scoped deployment identities later passed the Azure hosting apply and the AWS application plan-only workflow.
 
 ## Verification
 
@@ -68,6 +74,6 @@ Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submissi
 
 ## Required human actions
 
-1. Confirm the GA4 stream `G-TB0CHVN3F5`, turn off enhanced measurement, and temporarily enable `GA_DEBUG` for DebugView. The hosted Entra settings are verified. Local testing also needs the exact localhost redirect bridge URI if used. [Entra and GA4 steps](DEPLOYMENT.md#4-confirm-entra-configuration-and-enable-ga4)
-2. Review a plan-only `application` dispatch before authorizing its apply. Copy the exact `analysis_secret_arn` and run `uv run python scripts/seed_analysis_key.py --secret-arn "$analysis_secret_arn" --profile "$AWS_PROFILE"` with the documented two Secrets Manager permissions. Seed the secret before uploading. [Deployment and secret setup](DEPLOYMENT.md#5-plan-and-deploy-the-application)
+1. Review the 19-addition AWS plan and explicitly approve the `application` apply and frontend publish workflow. Confirm the GA4 stream `G-TB0CHVN3F5`, turn off enhanced measurement, and temporarily enable `GA_DEBUG` before the DebugView check. The hosted Entra settings are verified. [Entra and GA4 steps](DEPLOYMENT.md#4-confirm-entra-configuration-and-enable-ga4)
+2. After an approved apply, copy the exact `analysis_secret_arn` and run `uv run python scripts/seed_analysis_key.py --secret-arn "$analysis_secret_arn" --profile "$AWS_PROFILE"` with a separately authorized operator session and the documented two Secrets Manager permissions. Seed the secret before the first upload. [Deployment and secret setup](DEPLOYMENT.md#5-plan-and-deploy-the-application)
 3. Run the [ten-minute demonstration](DEMO.md) and fill in the live evidence in the [requirements matrix](REQUIREMENTS.md). Minimum evidence includes the published frontend, a real Entra access token accepted by the AWS API, S3 → Lambda → DynamoDB on a real upload, two-user isolation, deletion, remote state, a successful application deployment workflow, and the GA4 event in DebugView.
