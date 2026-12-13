@@ -108,7 +108,7 @@ resource "aws_iam_role_policy" "deploy" {
         Effect = "Allow"
         Action = [
           "lambda:CreateFunction", "lambda:GetFunction", "lambda:GetFunctionConfiguration",
-          "lambda:ListVersionsByFunction",
+          "lambda:ListVersionsByFunction", "lambda:GetFunctionCodeSigningConfig",
           "lambda:DeleteFunction", "lambda:UpdateFunctionCode", "lambda:UpdateFunctionConfiguration",
           "lambda:ListTags", "lambda:TagResource", "lambda:UntagResource",
           "lambda:GetFunctionConcurrency", "lambda:PutFunctionConcurrency", "lambda:DeleteFunctionConcurrency",
@@ -187,6 +187,19 @@ resource "aws_iam_role_policy" "deploy" {
             "aws:RequestTag/ManagedBy"   = "Terraform"
           }
           "ForAllValues:StringEquals" = { "aws:TagKeys" = ["Project", "Environment", "ManagedBy"] }
+        }
+      },
+      {
+        Sid      = "TagInitialHttpApiStage"
+        Effect   = "Allow"
+        Action   = "apigateway:TagResource"
+        Resource = "${local.gateway_arn}/apis/*/stages"
+        Condition = {
+          StringEquals = { "aws:RequestedRegion" = var.aws_region }
+          StringEqualsIfExists = {
+            "aws:RequestTag/Project"  = "Datalyzm"
+            "aws:ResourceTag/Project" = "Datalyzm"
+          }
         }
       },
       {
