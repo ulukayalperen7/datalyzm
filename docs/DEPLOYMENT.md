@@ -1,44 +1,156 @@
 # Deployment runbook
 
-Use Bash with Terraform 1.14.7, Azure CLI, AWS CLI, GitHub CLI, jq, Python 3.13, uv, and Node.js 22. Work from the repository root. The operator executes these commands after approving the cloud changes.
+Use Bash with Terraform 1.14.7, Azure CLI, AWS CLI, GitHub CLI, Python 3.13, uv, and Node.js 22. Work from the repository root. When using the workspace CLIs, keep the Azure configuration directory from sign-in and use the local executables if they are outside PATH. The operator executes these commands after approving the cloud changes.
+
+## 0. Verify operator access and billing
+
+Use interactive Entra sign-in and a temporary AWS operator session from IAM Identity Center or AWS CLI v2 console sign-in. Verify the targets before proceeding. A completed sign-in is required for these read-only checks.
+
+For the workspace copies of the CLIs on Windows, run this from the repository root. Complete the account and MFA prompts yourself. In the AWS access portal select the Hello World member account `040832393314` and its existing operator permission set.
+
+~~~powershell
+$azCli = '.\.tools\azure-cli-2.94.1\bin\az.cmd'
+$awsCli = '.\.tools\aws-cli-v2\Programs\Amazon\AWSCLIV2\aws.exe'
+$env:AZURE_CONFIG_DIR = Join-Path (Resolve-Path -LiteralPath .tools).Path 'azure-operator'
+& $azCli login --tenant 5028863c-4ab2-4b1e-a0a0-f97fc4963c82 --use-device-code
+& $awsCli configure sso --profile datalyzm-operator
+~~~
+
+If the SSO profile already exists, use `& $awsCli sso login --profile datalyzm-operator`. If the existing AWS operator uses console sign-in rather than IAM Identity Center, use `& $awsCli login --profile datalyzm-operator --region us-east-1` with an eligible existing identity. The latter login region is for sign-in. The AWS service probes and deployment still target Stockholm. [AWS CLI console sign-in](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [Azure CLI interactive sign-in](https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-interactively)
+
+~~~bash
+set -euo pipefail
+azure_tenant=5028863c-4ab2-4b1e-a0a0-f97fc4963c82
+azure_subscription=68a24d37-0e0c-4f9c-883d-7d512a69fbd1
+export AWS_PROFILE=datalyzm-operator
+export AWS_REGION=eu-north-1
+
+az account show --subscription "$azure_subscription" --query '{subscription:id,tenant:tenantId,state:state}' -o json
+test "$(az account show --subscription "$azure_subscription" --query tenantId -o tsv)" = "$azure_tenant"
+test "$(az account show --subscription "$azure_subscription" --query state -o tsv)" = Enabled
+test "$(aws sts get-caller-identity --query Account --output text)" = 040832393314
+~~~
+
+After both identity checks pass, verify Storage provider registration and proposed names. Run the AWS probes in Stockholm. Each successful probe verifies read access to that service. A permission denial establishes the need to check the operator policy or organization SCP. Record an explicit activation error if AWS returns one.
+
+On resume, the storage name check may report the provisioned state name as unavailable. Inspect it with the resource and configuration checks in boundary A.
+
+AWS probe permissions are `lambda:GetAccountSettings`, `apigateway:GET` on the regional API collection, `dynamodb:ListTables`, `s3:ListAllMyBuckets`, `secretsmanager:ListSecrets`, `logs:DescribeLogGroups`, and `iam:GetRole` on `datalyzm-github-deploy`. Azure name and registration checks use subscription read access and the Microsoft.Storage name availability operation.
+
+~~~bash
+az provider show --namespace Microsoft.Storage --subscription "$azure_subscription" \
+  --query registrationState -o tsv
+az storage account check-name --name datalyzmst68a24d37 --subscription "$azure_subscription" \
+  --query nameAvailable -o tsv
+az storage account check-name --name datalyzmweb68a24d37 --subscription "$azure_subscription" \
+  --query nameAvailable -o tsv
+
+aws lambda get-account-settings --region eu-north-1 --query AccountLimit
+aws apigatewayv2 get-apis --region eu-north-1 --max-items 1 --query 'length(Items)'
+aws dynamodb list-tables --region eu-north-1 --max-items 1 --query 'length(TableNames)'
+aws s3api list-buckets --region eu-north-1 --bucket-region eu-north-1 --max-buckets 1 \
+  --no-paginate --query 'length(Buckets)'
+aws secretsmanager list-secrets --region eu-north-1 --max-items 1 --query 'length(SecretList)'
+aws logs describe-log-groups --region eu-north-1 --log-group-name-prefix '/aws/lambda/datalyzm-demo-' \
+  --max-items 1 --query 'length(logGroups)'
+aws iam get-role --role-name datalyzm-github-deploy --query Role.Arn --output text
+~~~
+
+In **AWS Billing → Credits**, check the balance, expiry, eligible services, and whether the credit is owned by the member account or shared from the payer. Record eligibility for API Gateway, Lambda, DynamoDB, S3, Secrets Manager, and CloudWatch, plus transfer if the credit covers it. In **Billing and Cost Management → Budgets**, open the $5 budget and inspect the email recipients for the $1 and $5 alerts. If a direct email recipient is **Pending**, the recipient opens the verification link while signed into the AWS account that owns the budget. Resend from the budget detail page if necessary. If the budget uses SNS, confirm the SNS email subscription instead. [AWS credit application and sharing](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/useconsolidatedbilling-credits.html) · [Budget email verification](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-email-recipients.html)
 
 ## 1. Bootstrap Azure state and site access
 
-Sign into Azure as an operator who can create resource groups and Storage resources and manage custom RBAC definitions and assignments in the project scopes. The operator can register Microsoft.Storage if the subscription has never used it. Replace both storage account name placeholders first. The site account must start with `datalyzmweb` and have 3–13 additional lowercase letters or digits.
+**Approval boundary A.** Create `datalyzm-demo-state-rg`, `datalyzm-demo-web-rg`, and the private Standard LRS state account and three private containers in North Europe. Register Microsoft.Storage only if the provider read check shows registration is needed and the registration was approved. Confirm the proposed storage names are available. The site account name must start with `datalyzmweb` and have 3–13 additional lowercase letters or digits. The site storage account is provisioned later by the Azure application plan.
+
+The operator needs resource-group read and write on the target subscription for initial group creation. State account, blob service, and container read and write can be scoped to the state group after it exists. Storage provider registration requires `Microsoft.Storage/register/action` if registration is needed. The state-only estimate is below **$0.01 gross per month** at 0.05 GB stored, 1,000 reads, and 1,000 writes including retained versions. Group and RBAC operations add no workload charges. The [demo cost model](COSTS.md) estimates about $0.68 gross for the complete demo month.
 
 ~~~bash
 set -euo pipefail
 export MSYS_NO_PATHCONV=1   # Keeps Azure resource IDs intact in Git Bash on Windows.
-az login --tenant 5028863c-4ab2-4b1e-a0a0-f97fc4963c82
-az account set --subscription 68a24d37-0e0c-4f9c-883d-7d512a69fbd1
-az provider register --namespace Microsoft.Storage --wait
-
 sub=68a24d37-0e0c-4f9c-883d-7d512a69fbd1
+test "$(az account show --subscription "$sub" --query tenantId -o tsv)" = 5028863c-4ab2-4b1e-a0a0-f97fc4963c82
+test "$(az account show --subscription "$sub" --query state -o tsv)" = Enabled
+az account set --subscription "$sub"
+region=northeurope
+test "$(az rest --method get --subscription "$sub" \
+  --url "https://management.azure.com/subscriptions/$sub/locations?api-version=2022-12-01" \
+  --query "value[?name=='$region'].name | [0]" -o tsv)" = "$region"
+# Run the next command separately only if registration is needed and approved.
+# az provider register --namespace Microsoft.Storage --subscription "$sub" --wait
+test "$(az provider show --namespace Microsoft.Storage --query registrationState -o tsv)" = Registered
 state_rg=datalyzm-demo-state-rg
 web_rg=datalyzm-demo-web-rg
-state_account='REPLACE_WITH_AVAILABLE_STATE_NAME'
-site_account='REPLACE_WITH_AVAILABLE_WEB_NAME'
+state_account=datalyzmst68a24d37
+site_account=datalyzmweb68a24d37
 state_scope="/subscriptions/$sub/resourceGroups/$state_rg"
 web_scope="/subscriptions/$sub/resourceGroups/$web_rg"
+
+test "$state_account" != "$site_account"
+for group in "$state_rg" "$web_rg"; do
+  if [[ "$(az group exists --name "$group" -o tsv)" == false ]]; then
+    az group create --name "$group" --location "$region" --tags Project=Datalyzm Environment=demo
+  fi
+  test "$(az group show --name "$group" \
+    --query "location=='$region' && properties.provisioningState=='Succeeded' && tags.Project=='Datalyzm' && tags.Environment=='demo'" \
+    -o tsv)" = true
+done
+
+existing_account=$(az storage account list --resource-group "$state_rg" \
+  --query "[?name=='$state_account'].name | [0]" -o tsv)
+if [[ -z "$existing_account" ]]; then
+  test "$(az storage account check-name --name "$state_account" --query nameAvailable -o tsv)" = true
+  az storage account create -g "$state_rg" -n "$state_account" -l "$region" \
+    --sku Standard_LRS --kind StorageV2 --access-tier Hot --min-tls-version TLS1_2 \
+    --https-only true --allow-blob-public-access false --allow-shared-key-access false \
+    --tags Project=Datalyzm Environment=demo
+fi
+test "$(az storage account show -g "$state_rg" -n "$state_account" --query \
+  "location=='$region' && provisioningState=='Succeeded' && sku.name=='Standard_LRS' && kind=='StorageV2' && accessTier=='Hot' && enableHttpsTrafficOnly==\`true\` && minimumTlsVersion=='TLS1_2' && allowSharedKeyAccess==\`false\` && allowBlobPublicAccess==\`false\` && tags.Project=='Datalyzm' && tags.Environment=='demo'" \
+  -o tsv)" = true
+
+blob_query='isVersioningEnabled==`true` && deleteRetentionPolicy.enabled==`true` && deleteRetentionPolicy.days==`7` && containerDeleteRetentionPolicy.enabled==`true` && containerDeleteRetentionPolicy.days==`7`'
+blob_settings=$(az storage account blob-service-properties show -g "$state_rg" -n "$state_account" \
+  --query "$blob_query" -o tsv)
+if [[ "$blob_settings" != true ]]; then
+  az storage account blob-service-properties update -g "$state_rg" -n "$state_account" \
+    --enable-versioning true --enable-delete-retention true --delete-retention-days 7 \
+    --enable-container-delete-retention true --container-delete-retention-days 7
+  test "$(az storage account blob-service-properties show -g "$state_rg" -n "$state_account" \
+    --query "$blob_query" -o tsv)" = true
+fi
+
+existing_containers=$(az storage container-rm list --storage-account "$state_account" \
+  -g "$state_rg" --query '[].name' -o tsv)
+while IFS= read -r found; do
+  case "$found" in
+    ''|tfstate-azure|tfstate-aws|tfstate-bootstrap) ;;
+    *) printf 'Unexpected existing container %s\n' "$found" >&2; exit 1 ;;
+  esac
+done <<< "$existing_containers"
+for state_container in tfstate-azure tfstate-aws tfstate-bootstrap; do
+  if ! grep -Fxq "$state_container" <<< "$existing_containers"; then
+    az storage container-rm create --name "$state_container" --storage-account "$state_account" \
+      -g "$state_rg" --public-access off -o none
+  fi
+  test "$(az storage container-rm show --name "$state_container" --storage-account "$state_account" \
+    -g "$state_rg" --query "publicAccess==\`null\` || publicAccess=='None' || publicAccess=='Off'" \
+    -o tsv)" = true
+done
+~~~
+
+Probe Blob access with `az storage blob list --account-name "$state_account" --container-name "$state_container" --auth-mode login --num-results 1` for each container. A denial requires inspecting the effective Blob DataActions and awaiting the separate RBAC approval. Keep shared keys and anonymous access disabled.
+
+On 2026-12-13, all boundary A resources and approved settings were verified through ARM. A partial run was resumed by inspecting both groups, the account, and its retention settings before creating the missing containers. The operator's initial Entra Blob list probes were denied on all three containers. Boundary B resolved this denial. [Verified status](STATUS.md#azure-boundary-a-on-2026-12-13)
+
+**Approval boundary B.** Assign Storage Blob Data Contributor on all three state containers to the signed-in operator. Assign that role on `tfstate-azure`, `tfstate-aws`, and `datalyzm-demo-web-rg` to the existing deployment service principal with object ID `38a63cbc-758e-4750-8e65-8c6358a8d538`. Assign the custom Datalyzm Demo Static Site Manager role to the same service principal at `datalyzm-demo-web-rg`. The operator needs `Microsoft.Authorization/roleDefinitions/read` and `write` at the web group to create the custom role, `Microsoft.Authorization/roleAssignments/read` and `write` within the target scopes, and directory read access to resolve the two principals. Keep the IAM bootstrap container operator-only.
+
+~~~bash
 deploy_oid=$(az ad sp show --id 54db8307-77c2-4fc1-8991-e8b780bfc532 --query id -o tsv)
 operator_oid=$(az ad signed-in-user show --query id -o tsv)
-
-test "$(az storage account check-name --name "$state_account" --query nameAvailable -o tsv)" = true
-test "$(az storage account check-name --name "$site_account" --query nameAvailable -o tsv)" = true
-test "$state_account" != "$site_account"
-az group create --name "$state_rg" --location northeurope --tags Project=Datalyzm Environment=demo
-az group create --name "$web_rg" --location northeurope --tags Project=Datalyzm Environment=demo
-az storage account create -g "$state_rg" -n "$state_account" -l northeurope \
-  --sku Standard_LRS --kind StorageV2 --access-tier Hot --min-tls-version TLS1_2 \
-  --https-only true --allow-blob-public-access false --allow-shared-key-access false \
-  --tags Project=Datalyzm Environment=demo
-az storage account blob-service-properties update -g "$state_rg" -n "$state_account" \
-  --enable-versioning true --enable-delete-retention true --delete-retention-days 7 \
-  --enable-container-delete-retention true --container-delete-retention-days 7
+test -n "$deploy_oid"
+test -n "$operator_oid"
 
 for state_container in tfstate-azure tfstate-aws tfstate-bootstrap; do
-  az storage container-rm create --name "$state_container" --storage-account "$state_account" \
-    -g "$state_rg" --public-access off -o none
   container_scope="$state_scope/providers/Microsoft.Storage/storageAccounts/$state_account/blobServices/default/containers/$state_container"
   az role assignment create --assignee-object-id "$operator_oid" --assignee-principal-type User \
     --role 'Storage Blob Data Contributor' --scope "$container_scope" -o none
@@ -48,10 +160,11 @@ for state_container in tfstate-azure tfstate-aws tfstate-bootstrap; do
   fi
 done
 
-role_json=$(jq -n --arg scope "$web_scope" '{
-  Name: "Datalyzm Demo Static Site Manager",
-  Description: "Manage storage account and static website configuration in the demo web group",
-  Actions: [
+role_json=$(cat <<EOF
+{
+  "Name": "Datalyzm Demo Static Site Manager",
+  "Description": "Manage storage account and static website configuration in the demo web group",
+  "Actions": [
     "Microsoft.Resources/subscriptions/resourceGroups/read",
     "Microsoft.Storage/storageAccounts/read",
     "Microsoft.Storage/storageAccounts/write",
@@ -59,8 +172,13 @@ role_json=$(jq -n --arg scope "$web_scope" '{
     "Microsoft.Storage/storageAccounts/blobServices/read",
     "Microsoft.Storage/storageAccounts/blobServices/write"
   ],
-  NotActions: [], DataActions: [], NotDataActions: [], AssignableScopes: [$scope]
-}')
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": ["$web_scope"]
+}
+EOF
+)
 az role definition create --role-definition "$role_json" -o none
 az role assignment create --assignee-object-id "$deploy_oid" --assignee-principal-type ServicePrincipal \
   --role 'Datalyzm Demo Static Site Manager' --scope "$web_scope" -o none
@@ -68,11 +186,11 @@ az role assignment create --assignee-object-id "$deploy_oid" --assignee-principa
   --role 'Storage Blob Data Contributor' --scope "$web_scope" -o none
 ~~~
 
-The site data role covers the `$web` container created later. The state endpoint is reachable by hosted runners and requires Entra data-plane RBAC. Allow time for role assignments to propagate. [Azure Blob backend authentication and locking](https://developer.hashicorp.com/terraform/language/backend/azurerm) · [Azure custom roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles)
+The site data role covers the `$web` container created later. The state endpoint is reachable by hosted runners and requires Entra data-plane RBAC. Boundary B read-back confirmed all seven assignments and the custom role. The operator's Entra listings and effective Blob read, write, and delete permissions were verified on all three containers. To repeat the listing without revealing state, use `--auth-mode login --prefix demo.tfstate --num-results 1 --output none`. Allow time for role assignments to propagate. Verify Terraform lease locking during the separately approved bootstrap run. [Azure Blob backend authentication and locking](https://developer.hashicorp.com/terraform/language/backend/azurerm) · [Azure custom roles](https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles)
 
 ## 2. Bootstrap AWS IAM as an operator
 
-Use a temporary AWS session for the Hello World member account, for example an existing IAM Identity Center profile. The operator needs IAM actions to create and tag the two named Lambda runtime roles, read and write their inline policies, and attach the named inline project policy to `datalyzm-github-deploy`. Review [the exact policy definitions](../infra/bootstrap/aws/main.tf). Keep the existing federation and deployment role trust in place.
+**Approval boundary C.** Use a temporary operator session for the Hello World member account `040832393314`. Scope role creation, tagging, and policy writes to `datalyzm-demo-api-execution` and `datalyzm-demo-analyzer-execution`. Scope the deployment inline policy write to the existing `datalyzm-github-deploy` role. The operator needs `iam:CreateRole` and `iam:TagRole` on the runtime roles, and `iam:GetRole`, inline-policy reads, and `iam:PutRolePolicy` on the three named roles. Review the generated plan before authorizing apply, and preserve the existing OIDC trust. [Exact IAM policy definitions](../infra/bootstrap/aws/main.tf) · [IAM pricing](https://aws.amazon.com/iam/faqs/)
 
 ~~~bash
 export AWS_PROFILE='REPLACE_WITH_AUTHENTICATED_OPERATOR_PROFILE'
@@ -90,6 +208,17 @@ terraform -chdir=infra/bootstrap/aws apply -lock-timeout=2m ../../../build/datal
 ~~~
 
 The Terraform provider restricts the AWS account. GitHub can pass only the two project runtime roles to Lambda. The IAM bootstrap keeps permission and trust edits with the operator. Confirm the member account is dedicated to this project before attaching the policy. The first deployment needs regional API Gateway child-resource paths because AWS assigns the HTTP API ID at creation and HTTP API routes and integrations cannot be tagged directly. Terraform supplies tags during API and stage creation. The deploy role can read tags through the tags endpoint. If AWS reports an activation or service denial, save the exact service, region, error code, and message. [AWS API Gateway tagging](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-tagging-supported-resources.html)
+
+Review the IAM plan against five intended additions. The two new execution roles trust only `lambda.amazonaws.com`. Each gets its own `project-runtime` inline policy. The API role writes and deletes project dataset objects and manages records in the project DynamoDB table. The analyzer reads and deletes project dataset objects and reads and updates records in that table. Both can read the project analysis secret and write their own Lambda logs. The fifth addition is `datalyzm-demo-resources` on the existing `datalyzm-github-deploy` role. It authorizes project resource management and `iam:PassRole` on the two exact execution-role ARNs, with `iam:PassedToService = lambda.amazonaws.com`. Changing project Lambda code can exercise those roles' runtime permissions. [AWS PassRole conditions](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html)
+
+| Wildcard in the configuration | Scope and reason |
+| --- | --- |
+| S3 `datasets/*` and `s3:GetBucket*` | The object prefix covers generated dataset keys in one bucket. The action family covers bucket configuration reads for that exact bucket during Terraform refresh. |
+| Secrets Manager `-??????` | Matches the generated six-character suffix after the exact project secret name in the target account and region. |
+| CloudWatch Logs stream and ARN suffixes, and `DescribeLogGroups` on `*` | Stream names are generated under the two project log groups. The list operation can see regional log-group metadata and is constrained to Stockholm. |
+| API Gateway `/apis/*`, child paths, and `/tags/*` | API-level management requires the project tag. The regional child paths can modify integrations, routes, and stages across HTTP APIs in the member account, and known API IDs would allow tighter scoping. Tag endpoint access is read-only. Verify project account isolation before accepting this residual scope. |
+
+Keep the existing GitHub role's federated trust outside Terraform. A plan containing trust replacement, unrelated IAM resources, or any delete needs a separate review. Keep the saved binary plan in the ignored `build/` directory. Check the remote lease is available after planning and keep the plan private.
 
 ## 3. Configure GitHub and deploy Azure
 
