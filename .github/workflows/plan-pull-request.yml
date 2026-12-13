@@ -1,0 +1,181 @@
+name: Plan trusted Datalyzm pull requests
+
+on:
+  workflow_run:
+    workflows: [Verify Datalyzm]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  candidate:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == 1494122667 &&
+      github.event.workflow_run.actor.id == 163351170 &&
+      github.event.workflow_run.triggering_actor.id == 163351170
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      contents: read
+    outputs:
+      revision: ${{ steps.review.outputs.revision }}
+      head: ${{ steps.review.outputs.head }}
+      tree: ${{ steps.review.outputs.tree }}
+    steps:
+      - name: Verify current owner-authored main pull request
+        id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          pulls="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open \
+            -f head="ulukayalperen7:$HEAD_BRANCH" -f base=main)"
+          read -r number merge base < <(jq -er --arg sha "$HEAD_SHA" '
+            map(select(.head.sha == $sha and .head.repo.id == 1494122667 and .base.repo.id == 1494122667
+                       and .base.ref == "main" and .user.id == 163351170 and .draft == false and .mergeable == true))
+            | if length == 1 then .[0] | [.number, .merge_commit_sha, .base.sha] | @tsv else error("Unreviewable PR") end' <<< "$pulls")
+          [[ "$number" =~ ^[0-9]+$ && "$merge" =~ ^[0-9a-f]{40}$ && "$base" == "$GITHUB_SHA" ]]
+          parents="$(gh api "repos/$GITHUB_REPOSITORY/commits/$merge" --jq '.parents | map(.sha) | join(" ")')"
+          [[ "$parents" == "$base $HEAD_SHA" ]]
+          tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$merge" --jq '.tree.sha')"
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'revision=%s\nhead=%s\ntree=%s\n' "$merge" "$HEAD_SHA" "$tree" >> "$GITHUB_OUTPUT"
+          printf 'Planning merge candidate `%s` for PR #%s.\n' "$merge" "$number" >> "$GITHUB_STEP_SUMMARY"
+
+  package:
+    needs: candidate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ needs.candidate.outputs.revision }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: '0.11.3'
+          python-version: '3.13'
+          enable-cache: false
+      - run: uv run --no-project python scripts/package_lambdas.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-lambda-packages
+          path: |
+            build/api.zip
+            build/analyzer.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  plan:
+    needs: [candidate, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: datalyzm-plan
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_IN_AUTOMATION: 'true'
+      ARM_USE_OIDC: 'true'
+      ARM_USE_CLI: 'false'
+      ARM_USE_AZUREAD: 'true'
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      STATE_ACCOUNT: ${{ vars.AZURE_STATE_ACCOUNT }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_site_storage_account: ${{ vars.AZURE_SITE_ACCOUNT }}
+      TF_VAR_entra_tenant_id: ${{ vars.AZURE_TENANT_ID }}
+      TF_VAR_entra_api_client_id: ${{ vars.ENTRA_API_CLIENT_ID }}
+      TF_VAR_entra_web_client_id: ${{ vars.ENTRA_WEB_CLIENT_ID }}
+      TF_VAR_website_origin: https://datalyzmweb68a24d37.z16.web.core.windows.net
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ needs.candidate.outputs.revision }}
+          sparse-checkout: |
+            infra/aws
+            infra/azure
+          path: candidate
+          persist-credentials: false
+      - name: Check trusted provider locks and plain Terraform sources
+        run: |
+          set -euo pipefail
+          for stack in aws azure; do
+            cmp "infra/$stack/.terraform.lock.hcl" "candidate/infra/$stack/.terraform.lock.hcl"
+            test -z "$(find "candidate/infra/$stack" -type l -print -quit)"
+            test -z "$(find "candidate/infra/$stack" -maxdepth 1 -type f \
+              ! -name 'main.tf' ! -name 'versions.tf' ! -name 'variables.tf' ! -name 'outputs.tf' ! -name '.terraform.lock.hcl' -print -quit)"
+          done
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate-lambda-packages
+          path: candidate/build
+      - uses: hashicorp/setup-terraform@5e8dbf3c6d9deaf4193ca7a8fb23f2ac83bb6c85 # v4.0.0
+        with:
+          terraform_version: '1.14.7'
+          terraform_wrapper: false
+      - uses: azure/login@053f7285eb20bf5469ef084617b0b24d3cec53fc # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          role-session-name: datalyzm-read-only-plan
+          aws-region: eu-north-1
+          allowed-account-ids: '040832393314'
+      - name: Verify AWS code writes and Azure state lease are denied
+        shell: bash
+        run: |
+          set -euo pipefail
+          if aws lambda update-function-code --function-name datalyzm-demo-api \
+              --zip-file fileb://candidate/build/api.zip --dry-run > "$RUNNER_TEMP/aws-denied" 2>&1; then
+            echo 'The planner can update Lambda code.' >&2; exit 1
+          fi
+          grep -q 'AccessDeniedException' "$RUNNER_TEMP/aws-denied"
+          if az storage blob lease acquire --account-name "$STATE_ACCOUNT" --container-name tfstate-aws \
+              --blob-name "ci-nonexistent-${GITHUB_RUN_ID}.probe" --lease-duration 15 --auth-mode login \
+              > "$RUNNER_TEMP/azure-denied" 2>&1; then
+            echo 'The planner can acquire state leases.' >&2; exit 1
+          fi
+          grep -qiE 'AuthorizationPermissionMismatch|required permissions|not authorized' "$RUNNER_TEMP/azure-denied"
+          echo 'Denied Lambda dry-run update and Azure Blob lease probe.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Plan both live stacks with read-only OIDC
+        run: |
+          bash scripts/ongoing_terraform.sh candidate/infra/azure azure read-only
+          bash scripts/ongoing_terraform.sh candidate/infra/aws aws read-only
+
+  report:
+    name: Report ${{ needs.candidate.outputs.head }} tree ${{ needs.candidate.outputs.tree }}
+    if: always() && needs.candidate.result == 'success'
+    needs: [candidate, plan]
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Report sanitized plan status on the exact PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.plan.result }}
+          HEAD: ${{ needs.candidate.outputs.head }}
+          TREE: ${{ needs.candidate.outputs.tree }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ ]]
+          state=failure
+          if [[ "$RESULT" == success ]]; then state=success; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" -f state="$state" \
+            -f context='datalyzm/live-plan' -f description="Tree $TREE" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
