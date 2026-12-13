@@ -37,6 +37,8 @@ Use [retail.csv](samples/retail.csv) for the demonstration.
 
 The [hosted demo](https://datalyzmweb68a24d37.z16.web.core.windows.net/) uses the [production API](https://cu90csijo8.execute-api.eu-north-1.amazonaws.com/health) and GA4 measurement ID `G-TB0CHVN3F5` for its opt-in completion event. The [status log](docs/STATUS.md#signing-key-and-frontend-on-2026-12-13) records the verified deployment and pending authenticated walkthrough and Realtime evidence.
 
+GitHub runs CI checks on pull requests and real, read-only Azure and AWS Terraform plans for trusted PRs. Relevant reviewed merges deploy automatically through OIDC. The manual workflow remains available for scoped recovery. The operator creates the private state and federated identities first because deployment cannot grant permissions to itself. [CI/CD setup and shutdown](docs/DEPLOYMENT.md#6-pull-request-plans-and-automatic-deployment)
+
 - [Status and required human actions](docs/STATUS.md)
 - [Bootstrap, deployment, rollback, and cleanup](docs/DEPLOYMENT.md)
 - [Requirement traceability matrix](docs/REQUIREMENTS.md)

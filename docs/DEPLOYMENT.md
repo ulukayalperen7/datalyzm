@@ -349,8 +349,26 @@ On 2026-12-13, the existing operator profile used the AWS login credential provi
 
 Run the [demo checklist](DEMO.md), including the actual browser S3 PUT, wrong-size PUT rejection in a disposable upload, completed analysis, a second user's `404`, and the GA4 Realtime event. Capture request status and CORS headers with Bearer headers and signed query parameters redacted.
 
+## 6. Pull request plans and automatic deployment
+
+Normal pull requests run tests, lint, builds, dependency and history scans, and Terraform validation with no cloud access. Successful checks on a same-repository, owner-authored pull request to `main` trigger the live planning workflow from `main`. The planner verifies the repository and owner IDs, current head, base, and both parents of the candidate merge. Source packaging runs without cloud credentials. The protected planning job reads the candidate's Terraform files with the trusted provider locks and uses the ZIPs only as binary inputs. Forks and other untrusted contexts do not receive planning credentials. [GitHub workflow security](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
+
+Provision the planning identities separately. An operator applies `infra/bootstrap/aws/planning.tf` using the existing private IAM bootstrap state. Create a single-tenant `Datalyzm-GitHub-Plan` Entra app and service principal with a federated credential from `https://token.actions.githubusercontent.com` and audience `api://AzureADTokenExchange`. Both planning trusts use `repo:ulukayalperen7@163351170/datalyzm@1494122667:environment:datalyzm-plan`. Configure that GitHub environment to allow only the `main` branch. Assign Azure **Reader** on `datalyzm-demo-web-rg` and **Storage Blob Data Reader** separately on `tfstate-aws` and `tfstate-azure` in `datalyzmst68a24d37`. Set `AWS_PLAN_ROLE_ARN` and `AZURE_PLAN_CLIENT_ID` to the resulting planning identities. `tfstate-bootstrap` remains operator-only. The deployment identities and their existing `main` trust stay separate.
+
+PR plans read the existing states with `-lock=false` because acquiring a Blob lease would require write access. They publish action counts and a status on the exact PR head, with a link to the trusted run. Review both plan results before merging. A change to the base or candidate requires a fresh run. Binary plans, state, and raw Terraform output remain private. [AzureRM backend](https://developer.hashicorp.com/terraform/language/backend/azurerm)
+
+Automatic deployment requires `DATALYZM_AUTO_DEPLOY=true`. A relevant merge into `main` must match a successful trusted plan for the exact merged tree. The workflow reruns CI and validates both fresh locked plans before either can apply. It rejects additions, deletions, replacements, drift, and fields outside the update policy. The current policy permits exact Lambda package updates, supported description changes, and the optional Azure storage `Description` tag with security configuration preserved. It applies only a checksum-verified saved plan with changes. A no-op skips apply. Changed frontend bytes publish through Azure OIDC. Documentation-only merges do not start deployment. The manual workflow remains available for reviewed recovery.
+
+Before teardown, disable automatic deployment and confirm both deployment workflows have no active or queued jobs. Keep it off until a new environment is explicitly approved. The ongoing guard also rejects recreation after state has been destroyed.
+
+~~~bash
+gh variable set DATALYZM_AUTO_DEPLOY --repo ulukayalperen7/datalyzm --body false
+gh run list --repo ulukayalperen7/datalyzm --workflow deploy-on-main.yml --limit 10
+gh run list --repo ulukayalperen7/datalyzm --workflow deploy.yml --limit 10
+~~~
+
 ## Rollback and cleanup
 
 - To roll back an API-only package change, revert the reviewed code on `main` and use the reviewed API package update mode with publication disabled. Rebuild with that commit's lockfiles and repeat the API checks. Review analyzer, frontend, hosting, or other infrastructure rollbacks separately.
 - To retire the demo, back up authorized data and state, stop new uploads, and delete datasets through the UI. Inspect and empty only the project bucket if it still contains approved-to-delete objects. With human credentials, initialize each root against the same state and variables. Run `terraform plan -destroy -out=<private-plan>` and review and apply it in order: AWS application, Azure hosting, AWS IAM bootstrap. Package the last applicable commit first so the AWS root can evaluate its archive hashes. Secrets Manager schedules deletion with a seven-day recovery window.
-- Remove the demo redirect URIs, dedicated Azure role assignments, and custom role after shutdown. Remove the two demo resource groups when the state backup and retention window are approved. Preserve the pre-existing AWS OIDC trust, Azure federated credential, app registrations, and budgets.
+- After shutdown, remove the demo redirect URIs and the dedicated Azure role assignments and custom role. Include the planning principal's three read-only assignments and its dedicated federation in the separately approved cleanup. Remove the two demo resource groups when the state backup and retention window are approved. Preserve the pre-existing AWS OIDC trust, Azure deployment credential, application registrations, and budgets.
