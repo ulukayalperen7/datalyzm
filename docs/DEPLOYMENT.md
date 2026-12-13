@@ -190,7 +190,7 @@ The site data role covers the `$web` container created later. The state endpoint
 
 ## 2. Bootstrap AWS IAM as an operator
 
-**Approval boundary C.** Use a temporary operator session for the Hello World member account `040832393314`. Scope role creation, tagging, and policy writes to `datalyzm-demo-api-execution` and `datalyzm-demo-analyzer-execution`. Scope the deployment inline policy write to the existing `datalyzm-github-deploy` role. The operator needs `iam:CreateRole` and `iam:TagRole` on the runtime roles, and `iam:GetRole`, inline-policy reads, and `iam:PutRolePolicy` on the three named roles. Review the generated plan before authorizing apply, and preserve the existing OIDC trust. [Exact IAM policy definitions](../infra/bootstrap/aws/main.tf) · [IAM pricing](https://aws.amazon.com/iam/faqs/)
+**Approval boundary C.** Completed on 2026-12-13. Use a temporary operator session for the Hello World member account `040832393314` for future approved changes. Scope role creation, tagging, and policy writes to `datalyzm-demo-api-execution` and `datalyzm-demo-analyzer-execution`. Scope the deployment inline policy write to the existing `datalyzm-github-deploy` role. The operator needs `iam:CreateRole` and `iam:TagRole` on the runtime roles, and `iam:GetRole`, inline-policy reads, and `iam:PutRolePolicy` on the three named roles. Review the generated plan before authorizing apply, and preserve the existing OIDC trust. [Exact IAM policy definitions](../infra/bootstrap/aws/main.tf) · [IAM pricing](https://aws.amazon.com/iam/faqs/)
 
 ~~~bash
 export AWS_PROFILE='REPLACE_WITH_AUTHENTICATED_OPERATOR_PROFILE'
@@ -219,9 +219,9 @@ Review the IAM plan against five intended additions. The two new execution roles
 
 AWS assigns the API ID at creation, and the child ARNs require that ID. The V2 taggable resource list covers APIs and stages. Routes and integrations cannot be tagged directly, and AWS documents parent tag inheritance for V1. A stage-specific restriction alone would still leave the API ID wildcard for route and integration creation in the single-pass deployment. The operator inventory returned zero V2 APIs in `eu-north-1` on 2026-12-13. Future unrelated APIs in this region would be exposed to those child operations. Before deploying into a shared account, plan a separately approved API creation and import so the child paths can use its exact ID from the start. For the existing single-pass design, narrow the paths to the deployed API ID in a reviewed IAM change after the first application deployment. [API Gateway V2 actions and resource types](https://docs.aws.amazon.com/service-authorization/latest/reference/list_apigatewayv2.html) · [API Gateway tag support](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-tagging-supported-resources.html) · [API Gateway ARN formats](https://docs.aws.amazon.com/apigateway/latest/developerguide/arn-format-reference.html)
 
-The saved plan has five additions, zero changes, and zero deletions. Terraform acquired and released the Azure Blob lease, and an Entra-authenticated read confirmed `unlocked` on `tfstate-bootstrap/demo.tfstate` after planning. Keep the binary plan private in the ignored `build/` directory. Keep the existing federated trust outside Terraform. Review any plan with trust replacement, unrelated resources, or deletions separately.
+The approved plan's checksum matched before apply. Terraform reported five additions, zero changes, and zero deletions. Live IAM returned both Lambda execution roles with their planned trust and inline policies, the planned deployment inline policy, and the same GitHub OIDC trust as before apply. Read-back confirmed only the two exact Lambda role ARNs can be passed, with `iam:PassedToService = lambda.amazonaws.com`. Terraform state listed the five expected IAM addresses, and an Entra-authenticated blob read confirmed `unlocked` on `tfstate-bootstrap/demo.tfstate`. Keep saved binary plans private in the ignored `build/` directory. Keep the existing federated trust outside Terraform. Review any plan with trust replacement, unrelated resources, or deletions separately.
 
-After explicit approval of boundary C, use the authenticated operator session to apply the reviewed plan. If AWS rejects a write, record the service, region, error code, and message.
+For future changes, use the authenticated operator session and a fresh, separately approved saved plan. If AWS rejects a write, record the service, region, error code, and message. The following command was used for boundary C.
 
 ~~~bash
 terraform -chdir=infra/bootstrap/aws apply -lock-timeout=2m ../../../build/datalyzm-iam.tfplan
@@ -234,13 +234,13 @@ Keep the existing repository variables `AWS_ROLE_ARN`, `AZURE_CLIENT_ID`, and `A
 ~~~bash
 repo=ulukayalperen7/datalyzm
 gh variable set AZURE_SUBSCRIPTION_ID -R "$repo" -b 68a24d37-0e0c-4f9c-883d-7d512a69fbd1
-gh variable set AZURE_STATE_ACCOUNT -R "$repo" -b "$state_account"
-gh variable set AZURE_SITE_ACCOUNT -R "$repo" -b "$site_account"
+gh variable set AZURE_STATE_ACCOUNT -R "$repo" -b datalyzmst68a24d37
+gh variable set AZURE_SITE_ACCOUNT -R "$repo" -b datalyzmweb68a24d37
 gh variable set ENTRA_API_CLIENT_ID -R "$repo" -b 7794f600-f0e8-4025-93af-25f8f3325dff
 gh variable set ENTRA_WEB_CLIENT_ID -R "$repo" -b c165a626-1212-4150-afa2-d990f4dd2fcf
 ~~~
 
-Once the reviewed changes are merged into `main`, run **Deploy Datalyzm demo** on `main` with target `azure` and apply unchecked. Review the plan, then rerun that target with apply checked. The summary reports the exact `redirect.html` address. The Azure root enables static hosting using the Blob Services ARM API and reads its public HTTPS endpoint. [Azure Blob Services ARM API](https://learn.microsoft.com/en-us/rest/api/storagerp/blob-services/set-service-properties?view=rest-storagerp-2026-04-01)
+The deployment workflow is on `main` from PR #1. The Azure target needs the subscription and both storage account variables. The application target also needs the two Entra app client IDs. Once the variables are set, run **Deploy Datalyzm demo** on `main` with target `azure` and apply unchecked. Review the plan and obtain separate approval before rerunning with apply checked. The summary reports the exact `redirect.html` address. The Azure root enables static hosting using the Blob Services ARM API and reads its public HTTPS endpoint. [Azure Blob Services ARM API](https://learn.microsoft.com/en-us/rest/api/storagerp/blob-services/set-service-properties?view=rest-storagerp-2026-04-01)
 
 ## 4. Confirm Entra configuration and enable GA4
 
@@ -262,6 +262,8 @@ uv run python scripts/seed_analysis_key.py --secret-arn "$analysis_secret_arn" -
 ~~~
 
 Run the [demo checklist](DEMO.md), including the actual browser S3 PUT, wrong-size PUT rejection in a disposable upload, completed analysis, a second user's `404`, and a GA4 DebugView event. Capture request status and CORS headers with Bearer headers and signed query parameters redacted.
+
+After the first application deployment, read the Datalyzm API ID from the AWS application state or the API Gateway console in `eu-north-1`. Pin the API ID in both collection and item ARNs in the `ManageHttpApiChildResources` statement. Generate and review a separate operator IAM plan for the inline policy update. After approved apply, verify the exact ARN prefixes from IAM, then run the application plan on `main` under GitHub OIDC. Verify a subsequent approved deployment that updates a project route, integration, or stage and repeat the `/health` and unauthenticated `401` checks. Record the plan and deployment run links in [status](STATUS.md).
 
 ## Rollback and cleanup
 
