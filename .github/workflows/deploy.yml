@@ -113,7 +113,12 @@ jobs:
             -backend-config="container_name=tfstate-azure" -backend-config="key=demo.tfstate"
       - name: Plan Azure hosting
         if: inputs.target == 'azure'
-        run: terraform -chdir=infra/azure plan -input=false -lock-timeout=2m -out="$RUNNER_TEMP/azure.tfplan"
+        shell: bash
+        run: |
+          umask 077
+          source scripts/private_terraform.sh
+          private_terraform -chdir=infra/azure plan -input=false -lock-timeout=2m -out="$RUNNER_TEMP/azure.tfplan"
+          plan_action_counts infra/azure "$RUNNER_TEMP/azure.tfplan"
       - name: Apply Azure hosting
         if: inputs.target == 'azure' && inputs.apply
         shell: bash
@@ -123,7 +128,8 @@ jobs:
           checksum="$(sha256sum -- "$plan")"
           terraform -chdir=infra/azure show -json "$plan" | python3 scripts/check_azure_hosting_plan.py
           sha256sum --check --status <<< "$checksum"
-          terraform -chdir=infra/azure apply -input=false -lock-timeout=2m "$plan"
+          source scripts/private_terraform.sh
+          private_terraform -chdir=infra/azure apply -input=false -lock-timeout=2m "$plan"
           site_url="$(terraform -chdir=infra/azure output -raw site_url)"
           printf 'Register this Entra SPA redirect URI after Azure hosting is deployed.\n\n`%s/redirect.html`\n' "${site_url%/}" >> "$GITHUB_STEP_SUMMARY"
       - name: Read the deployed Azure frontend origin
@@ -172,11 +178,15 @@ jobs:
           allowed-account-ids: '040832393314'
       - name: Initialize and plan the AWS application
         if: inputs.target == 'application'
+        shell: bash
         run: |
+          umask 077
+          source scripts/private_terraform.sh
           terraform -chdir=infra/aws init -input=false -lockfile=readonly \
             -backend-config="storage_account_name=$STATE_ACCOUNT" \
             -backend-config="container_name=tfstate-aws" -backend-config="key=demo.tfstate"
-          terraform -chdir=infra/aws plan -input=false -lock-timeout=2m -out="$RUNNER_TEMP/aws.tfplan"
+          private_terraform -chdir=infra/aws plan -input=false -lock-timeout=2m -out="$RUNNER_TEMP/aws.tfplan"
+          plan_action_counts infra/aws "$RUNNER_TEMP/aws.tfplan"
       - name: Verify the scoped AWS plan
         if: inputs.target == 'application' && (inputs.recovery || inputs.api_package_update || inputs.apply)
         id: verify_aws_plan
@@ -204,7 +214,8 @@ jobs:
           set -euo pipefail
           plan="$RUNNER_TEMP/aws.tfplan"
           sha256sum --check --status <<< "$PLAN_SHA256  $plan"
-          terraform -chdir=infra/aws apply -input=false -lock-timeout=2m "$plan"
+          source scripts/private_terraform.sh
+          private_terraform -chdir=infra/aws apply -input=false -lock-timeout=2m "$plan"
           api="$(terraform -chdir=infra/aws output -raw api_url)"
           api="${api%/}"
           printf 'VITE_API_BASE_URL=%s\n' "$api" >> "$GITHUB_ENV"
