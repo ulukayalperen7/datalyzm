@@ -204,10 +204,9 @@ terraform -chdir=infra/bootstrap/aws init -reconfigure -input=false -lockfile=re
   -backend-config="storage_account_name=$state_account" \
   -backend-config="container_name=tfstate-bootstrap" -backend-config="key=demo.tfstate"
 terraform -chdir=infra/bootstrap/aws plan -lock-timeout=2m -out=../../../build/datalyzm-iam.tfplan
-terraform -chdir=infra/bootstrap/aws apply -lock-timeout=2m ../../../build/datalyzm-iam.tfplan
 ~~~
 
-The Terraform provider restricts the AWS account. GitHub can pass only the two project runtime roles to Lambda. The IAM bootstrap keeps permission and trust edits with the operator. Confirm the member account is dedicated to this project before attaching the policy. The first deployment needs regional API Gateway child-resource paths because AWS assigns the HTTP API ID at creation and HTTP API routes and integrations cannot be tagged directly. Terraform supplies tags during API and stage creation. The deploy role can read tags through the tags endpoint. If AWS reports an activation or service denial, save the exact service, region, error code, and message. [AWS API Gateway tagging](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-tagging-supported-resources.html)
+The Terraform provider restricts the AWS account. The IAM bootstrap keeps permission and trust edits with the operator. On 2026-12-13, STS verified the temporary `datalyzm-operator` session in `040832393314`. The live `datalyzm-github-deploy` trust allowed only the account's GitHub OIDC provider with audience `sts.amazonaws.com` and subject `repo:ulukayalperen7@163351170/datalyzm@1494122667:ref:refs/heads/main`.
 
 Review the IAM plan against five intended additions. The two new execution roles trust only `lambda.amazonaws.com`. Each gets its own `project-runtime` inline policy. The API role writes and deletes project dataset objects and manages records in the project DynamoDB table. The analyzer reads and deletes project dataset objects and reads and updates records in that table. Both can read the project analysis secret and write their own Lambda logs. The fifth addition is `datalyzm-demo-resources` on the existing `datalyzm-github-deploy` role. It authorizes project resource management and `iam:PassRole` on the two exact execution-role ARNs, with `iam:PassedToService = lambda.amazonaws.com`. Changing project Lambda code can exercise those roles' runtime permissions. [AWS PassRole conditions](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html)
 
@@ -216,9 +215,17 @@ Review the IAM plan against five intended additions. The two new execution roles
 | S3 `datasets/*` and `s3:GetBucket*` | The object prefix covers generated dataset keys in one bucket. The action family covers bucket configuration reads for that exact bucket during Terraform refresh. |
 | Secrets Manager `-??????` | Matches the generated six-character suffix after the exact project secret name in the target account and region. |
 | CloudWatch Logs stream and ARN suffixes, and `DescribeLogGroups` on `*` | Stream names are generated under the two project log groups. The list operation can see regional log-group metadata and is constrained to Stockholm. |
-| API Gateway `/apis/*`, child paths, and `/tags/*` | API-level management requires the project tag. The regional child paths can modify integrations, routes, and stages across HTTP APIs in the member account, and known API IDs would allow tighter scoping. Tag endpoint access is read-only. Verify project account isolation before accepting this residual scope. |
+| API Gateway `/apis/*`, child paths, and `/tags/*` | Top-level API creation requires the Datalyzm request tag, and top-level read, update, and delete require the resource tag. The child paths permit read, create, update, and delete of integrations, routes, and stages across API Gateway V2 HTTP and WebSocket APIs in this account and region. Tag endpoint access is read-only. |
 
-Keep the existing GitHub role's federated trust outside Terraform. A plan containing trust replacement, unrelated IAM resources, or any delete needs a separate review. Keep the saved binary plan in the ignored `build/` directory. Check the remote lease is available after planning and keep the plan private.
+AWS assigns the API ID at creation, and the child ARNs require that ID. The V2 taggable resource list covers APIs and stages. Routes and integrations cannot be tagged directly, and AWS documents parent tag inheritance for V1. A stage-specific restriction alone would still leave the API ID wildcard for route and integration creation in the single-pass deployment. The operator inventory returned zero V2 APIs in `eu-north-1` on 2026-12-13. Future unrelated APIs in this region would be exposed to those child operations. Before deploying into a shared account, plan a separately approved API creation and import so the child paths can use its exact ID from the start. For the existing single-pass design, narrow the paths to the deployed API ID in a reviewed IAM change after the first application deployment. [API Gateway V2 actions and resource types](https://docs.aws.amazon.com/service-authorization/latest/reference/list_apigatewayv2.html) · [API Gateway tag support](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-tagging-supported-resources.html) · [API Gateway ARN formats](https://docs.aws.amazon.com/apigateway/latest/developerguide/arn-format-reference.html)
+
+The saved plan has five additions, zero changes, and zero deletions. Terraform acquired and released the Azure Blob lease, and an Entra-authenticated read confirmed `unlocked` on `tfstate-bootstrap/demo.tfstate` after planning. Keep the binary plan private in the ignored `build/` directory. Keep the existing federated trust outside Terraform. Review any plan with trust replacement, unrelated resources, or deletions separately.
+
+After explicit approval of boundary C, use the authenticated operator session to apply the reviewed plan. If AWS rejects a write, record the service, region, error code, and message.
+
+~~~bash
+terraform -chdir=infra/bootstrap/aws apply -lock-timeout=2m ../../../build/datalyzm-iam.tfplan
+~~~
 
 ## 3. Configure GitHub and deploy Azure
 
