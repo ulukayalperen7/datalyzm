@@ -108,6 +108,7 @@ resource "aws_iam_role_policy" "deploy" {
         Effect = "Allow"
         Action = [
           "lambda:CreateFunction", "lambda:GetFunction", "lambda:GetFunctionConfiguration",
+          "lambda:ListVersionsByFunction",
           "lambda:DeleteFunction", "lambda:UpdateFunctionCode", "lambda:UpdateFunctionConfiguration",
           "lambda:ListTags", "lambda:TagResource", "lambda:UntagResource",
           "lambda:GetFunctionConcurrency", "lambda:PutFunctionConcurrency", "lambda:DeleteFunctionConcurrency",
@@ -173,6 +174,20 @@ resource "aws_iam_role_policy" "deploy" {
         Action    = "apigateway:POST"
         Resource  = "${local.gateway_arn}/apis"
         Condition = { StringEquals = { "aws:RequestTag/Project" = "Datalyzm" } }
+      },
+      {
+        Sid      = "ApplyInitialHttpApiTags"
+        Effect   = "Allow"
+        Action   = "apigateway:POST"
+        Resource = "${local.gateway_arn}/tags/${urlencode("${local.gateway_arn}/v2/apis/")}*"
+        Condition = {
+          StringEquals = {
+            "aws:RequestTag/Project"     = "Datalyzm"
+            "aws:RequestTag/Environment" = var.environment
+            "aws:RequestTag/ManagedBy"   = "Terraform"
+          }
+          "ForAllValues:StringEquals" = { "aws:TagKeys" = ["Project", "Environment", "ManagedBy"] }
+        }
       },
       {
         Sid       = "ManageTaggedProjectHttpApi"
