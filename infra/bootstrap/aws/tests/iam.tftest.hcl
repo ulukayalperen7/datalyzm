@@ -25,6 +25,15 @@ run "deployment_role_boundaries" {
     ])) == toset(["apigateway:GET"])
     error_message = "The deployment role must not be able to retag other APIs through the tag endpoint."
   }
+
+  assert {
+    condition = alltrue(flatten([
+      for statement in jsondecode(aws_iam_role_policy.plan[0].policy).Statement : [
+        for action in flatten([statement.Action]) : can(regex("^[a-z0-9]+:(get|list|describe)", lower(action)))
+      ]
+    ]))
+    error_message = "The pull request planning role must have read-only AWS permissions."
+  }
 }
 
 run "deployed_api_scope" {
