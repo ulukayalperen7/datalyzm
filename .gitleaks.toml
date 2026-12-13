@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public Microsoft Entra API application client ID"
+regexTarget = "secret"
+regexes = ['''^7794f600-f0e8-4025-93af-25f8f3325dff$''']
+
+[[allowlists]]
+description = "Intentionally invalid credential used by the unauthorized-access smoke test"
+regexTarget = "secret"
+regexes = ['''^(?:Bearer )?invalid-ci-smoke-token$''']
