@@ -18,7 +18,7 @@ flowchart LR
     Secret["Secrets Manager · HMAC key"]
     Logs["CloudWatch Logs and metrics"]
   end
-  Actions["GitHub Actions · main"]
+  Actions["GitHub Actions · trusted PR plans and main deployment"]
   Site -->|"Serves public static assets over HTTPS"| Browser
   Browser <-->|"OAuth 2.0 authorization code with PKCE"| Entra
   Browser -->|"Bearer access token over HTTPS"| Gateway
@@ -34,7 +34,7 @@ flowchart LR
   Api --> Logs
   Analyzer --> Logs
   Browser -->|"Completion event"| GA
-  Actions -->|"OIDC and Blob leases"| State
+  Actions -->|"OIDC reads or deployment Blob leases"| State
   Actions -->|"OIDC management and site publish"| Site
   Actions -->|"OIDC deployment role"| AWS
 ```
@@ -50,7 +50,7 @@ flowchart LR
 
 - On the main application path, code downloaded from Azure executes in the **browser**. The browser sends API requests to AWS using an Entra token and uploads the CSV directly to S3.
 - The AWS API Lambda makes direct calls to the tenant-specific Entra discovery and JWKS endpoints. Those calls retrieve public signing metadata and keys over HTTPS.
-- GitHub Actions accesses each cloud with a separate federated identity. Both application Terraform roots lock their own Azure Blob state. The workflow reads the Azure site URL and passes its origin as a configuration value to AWS. The IAM bootstrap state is private to the operator.
+- GitHub Actions uses separate federated planning and deployment identities in each cloud. Trusted PR planning reads both application state blobs. Main deployment locks each application state as it plans or applies. The deployed Azure origin configures AWS CORS. The IAM bootstrap state is private to the operator.
 - GA4 receives an optional completion event from the browser. Google supplies analytics only. The dataset, processing, API, storage, and identity services run on AWS and Azure.
 
 See [deployment order](DEPLOYMENT.md) and [security controls](SECURITY.md).
