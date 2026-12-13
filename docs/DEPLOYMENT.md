@@ -258,7 +258,7 @@ After the operator's portal update on 2026-12-13, read-only Graph queries verifi
 
 1. In **Datalyzm-API** → Manifest, set `api.requestedAccessTokenVersion` to `2` if needed. Under **Expose an API**, confirm the existing `api://7794f600-f0e8-4025-93af-25f8f3325dff/access_as_user` delegated scope is enabled. [Entra application manifest](https://learn.microsoft.com/en-us/entra/identity-platform/reference-microsoft-graph-app-manifest)
 2. In **Datalyzm-Web** → Authentication → Single-page application, add `https://datalyzmweb68a24d37.z16.web.core.windows.net/redirect.html` plus `https://datalyzmweb68a24d37.z16.web.core.windows.net/` for sign-out. For local use, add `http://localhost:5173/redirect.html` and `http://localhost:5173/`. Keep the SPA registration single-tenant. Under **API permissions**, confirm delegated access to Datalyzm-API. Grant consent only as required by tenant policy. [MSAL redirect bridge](https://learn.microsoft.com/en-us/entra/msal/javascript/browser/redirect-bridge)
-3. In GA4, open the Web data stream with Measurement ID `G-TB0CHVN3F5`. Confirm the deployed HTTPS site is configured for the stream and disable **Enhanced measurement** and Google signals for the demo. The deployment workflow already supplies this public ID. Set the optional GitHub repository variable `GA_DEBUG=true` for the DebugView run. For local builds, clear `VITE_GA_MEASUREMENT_ID` to disable analytics.
+3. In GA4, open the Web data stream with Measurement ID `G-TB0CHVN3F5`. The operator reported setting its URL to the deployed Azure site on 2026-12-13. Confirm **Enhanced measurement** and Google signals are off. After an opted-in upload completes, capture the event under **Reports → Realtime → Event count by event name**. Set `GA_DEBUG=true` and republish only if supplemental DebugView evidence is needed. For local builds, clear `VITE_GA_MEASUREMENT_ID` to disable analytics. [GA4 Realtime](https://support.google.com/analytics/answer/9271392)
 
 ## 5. Plan and deploy the application
 
@@ -324,9 +324,17 @@ gh workflow run deploy.yml --repo ulukayalperen7/datalyzm --ref main \
   -f apply=false -f publish_frontend=false
 ~~~
 
-Frontend publication remains a separate approval. The Azure site still returns `404 WebContentNotFound`. A repeat initial apply will fail the creation guard. Use a reviewed publication-only OIDC workflow, or have an explicitly authorized Azure operator with Blob write access at the website scope run the existing `scripts/publish_frontend.sh datalyzmweb68a24d37` after building Vite with the production Entra settings, the API URL above, and `VITE_GA_MEASUREMENT_ID=G-TB0CHVN3F5`. Verify `/`, `/redirect.html`, and the published API setting. Keep the private state containers outside the publishing scope.
+For approved frontend-only publication, dispatch the exact reviewed `main` revision. This target uses the existing Azure OIDC principal and reads only Terraform outputs from the private state, verifies the API and CORS, and uploads Vite artifacts to `$web`. The AWS federation, infrastructure planning, and apply steps are skipped. The deployed public configuration includes the verified Entra IDs and `VITE_GA_MEASUREMENT_ID=G-TB0CHVN3F5`.
 
-The existing secret metadata has zero versions. Its fixed fee is about $0.40 gross per month. The [cost model](COSTS.md) estimates about $0.58 gross for AWS and $0.68 gross across both clouds for the modeled month.
+~~~bash
+gh workflow run deploy.yml --repo ulukayalperen7/datalyzm --ref main \
+  -f target=frontend -f apply=false -f recovery=false \
+  -f api_package_update=false -f publish_frontend=true
+~~~
+
+Verify `/`, `/redirect.html`, and the served JS configuration. The redirect bridge page must be served without a Cross-Origin-Opener-Policy header. [MSAL redirect bridge](https://learn.microsoft.com/en-us/entra/msal/javascript/browser/redirect-bridge)
+
+The analysis secret's fixed fee is about $0.40 gross per month. The [cost model](COSTS.md) estimates about $0.58 gross for AWS and $0.68 gross across both clouds for the modeled month.
 
 Seed the Secrets Manager value before the first upload. Use a short-lived operator session with `secretsmanager:DescribeSecret` and `secretsmanager:PutSecretValue` scoped to the Terraform output ARN. The helper refuses an existing version and keeps key material in process memory and Secrets Manager.
 
@@ -337,7 +345,9 @@ uv sync --locked --group api --group analyzer
 uv run python scripts/seed_analysis_key.py --secret-arn "$analysis_secret_arn" --profile "$AWS_PROFILE"
 ~~~
 
-Run the [demo checklist](DEMO.md), including the actual browser S3 PUT, wrong-size PUT rejection in a disposable upload, completed analysis, a second user's `404`, and a GA4 DebugView event. Capture request status and CORS headers with Bearer headers and signed query parameters redacted.
+On 2026-12-13, the existing operator profile used the AWS login credential provider. The operator used a disposable `uv run --no-project --python 3.13 --with 'boto3[crt]==1.44.23'` environment for the same helper and verified exactly one `AWSCURRENT` version via `list-secret-version-ids`. Keep the existing version. Do not retrieve its value for evidence.
+
+Run the [demo checklist](DEMO.md), including the actual browser S3 PUT, wrong-size PUT rejection in a disposable upload, completed analysis, a second user's `404`, and the GA4 Realtime event. Capture request status and CORS headers with Bearer headers and signed query parameters redacted.
 
 ## Rollback and cleanup
 
