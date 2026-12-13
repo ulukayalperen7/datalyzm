@@ -92,8 +92,14 @@ jobs:
         run: terraform -chdir=infra/azure plan -input=false -lock-timeout=2m -out="$RUNNER_TEMP/azure.tfplan"
       - name: Apply Azure hosting
         if: inputs.target == 'azure' && inputs.apply
+        shell: bash
         run: |
-          terraform -chdir=infra/azure apply -input=false -lock-timeout=2m "$RUNNER_TEMP/azure.tfplan"
+          set -euo pipefail
+          plan="$RUNNER_TEMP/azure.tfplan"
+          checksum="$(sha256sum -- "$plan")"
+          terraform -chdir=infra/azure show -json "$plan" | python3 scripts/check_azure_hosting_plan.py
+          sha256sum --check --status <<< "$checksum"
+          terraform -chdir=infra/azure apply -input=false -lock-timeout=2m "$plan"
           site_url="$(terraform -chdir=infra/azure output -raw site_url)"
           printf 'Register this Entra SPA redirect URI after Azure hosting is deployed.\n\n`%s/redirect.html`\n' "${site_url%/}" >> "$GITHUB_STEP_SUMMARY"
       - name: Read the deployed Azure frontend origin
