@@ -43,6 +43,11 @@ def test_accepts_the_nineteen_reviewed_creates(plan):
     assert gate.approved(plan)
 
 
+def test_accepts_disabled_localhost_from_workflow_environment(plan):
+    plan["variables"]["enable_localhost"]["value"] = "false"
+    assert gate.approved(plan)
+
+
 @pytest.mark.parametrize("actions", [["update"], ["delete"], ["delete", "create"], ["no-op"]])
 def test_rejects_any_other_action(plan, actions):
     plan["resource_changes"][0]["change"]["actions"] = actions
@@ -70,6 +75,8 @@ def test_rejects_unreviewed_or_duplicate_addresses(plan, address):
         ("website_origin", "https://unreviewed.example"),
         ("reserve_concurrency", True),
         ("enable_localhost", True),
+        ("enable_localhost", "true"),
+        ("enable_localhost", 0),
     ],
 )
 def test_rejects_unreviewed_inputs(plan, name, value):
