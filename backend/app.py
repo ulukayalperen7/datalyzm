@@ -7,7 +7,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from mangum import Mangum
 from starlette.exceptions import HTTPException
 
@@ -77,6 +77,12 @@ def create_app(settings=None, *, service=None, auth=None):
     @app.get("/health")
     def health():
         return {"status": "ok"}
+
+    @app.options("/datasets", status_code=204)
+    @app.options("/datasets/{dataset_id}", status_code=204)
+    def dataset_preflight():
+        # API Gateway applies the exact-origin CORS policy to this response.
+        return Response(status_code=204)
 
     @app.post("/datasets", status_code=201, response_model=CreatedDataset)
     def create_dataset(request: CreateDataset, identity: str = Depends(owner)):

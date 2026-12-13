@@ -116,6 +116,18 @@ def test_rejects_forged_or_symmetric_signatures(stack):
         assert client.get("/datasets", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
+def test_gateway_preflight_for_dataset_routes(stack):
+    client = stack[0]
+    for path in ("/datasets", "/datasets/9c6e05f2-4834-4a0b-9852-510043aa6fb2"):
+        response = client.options(path, headers={
+            "Origin": "https://datalyzmweb68a24d37.z16.web.core.windows.net",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        })
+        assert response.status_code == 204
+        assert response.content == b""
+
+
 def test_mangum_http_api_entrypoint(stack, monkeypatch):
     client, *_ = stack
     monkeypatch.setattr(api_entrypoint, "create_app", lambda: client.app)
