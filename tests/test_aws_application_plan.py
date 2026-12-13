@@ -67,6 +67,21 @@ def test_recovery_rejects_initial_plan(plan):
     assert not gate.approved(plan, recovery=True)
 
 
+def test_scoped_package_update_does_not_allow_configuration_changes(plan):
+    for resource in plan["resource_changes"]:
+        change = resource["change"]
+        change.update(actions=["no-op"], before=deepcopy(change["after"]))
+    change = next(item["change"] for item in plan["resource_changes"] if item["address"] == gate.API_FUNCTION)
+    change.update(actions=["update"], after_unknown={"last_modified": True})
+    change["before"]["source_code_hash"] = "old"
+    change["after"]["source_code_hash"] = "new"
+    assert gate.approved(plan, api_package_hash="new")
+    assert not gate.approved(plan)
+    assert not gate.approved(plan, api_package_hash="other")
+    change["after"]["timeout"] = 30
+    assert not gate.approved(plan, api_package_hash="new")
+
+
 @pytest.mark.parametrize("actions", [["create"], ["update"], ["delete"], ["delete", "create"]])
 def test_recovery_rejects_any_action_on_the_preserved_scope(recovery_plan, actions):
     function = next(

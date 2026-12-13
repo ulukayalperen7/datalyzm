@@ -48,11 +48,14 @@ RECOVERY_ADDITIONS = {
     "aws_lambda_permission.s3",
     "aws_s3_bucket_notification.datasets",
 }
+API_FUNCTION = 'aws_lambda_function.app["api"]'
+CODE_METADATA = {"code_sha256", "last_modified", "source_code_size", "source_code_hash"}
 
 
-def approved(plan: object, *, recovery: bool = False) -> bool:
+def approved(plan: object, *, recovery: bool = False, api_package_hash: str | None = None) -> bool:
     if (
-        not isinstance(plan, dict)
+        (recovery and api_package_hash is not None)
+        or not isinstance(plan, dict)
         or plan.get("format_version") != "1.2"
         or plan.get("applyable") is not True
         or plan.get("complete") is not True
@@ -76,7 +79,7 @@ def approved(plan: object, *, recovery: bool = False) -> bool:
     if not isinstance(changes, list) or len(changes) != len(EXPECTED_RESOURCES):
         return False
 
-    creates = RECOVERY_ADDITIONS if recovery else EXPECTED_RESOURCES
+    creates = set() if api_package_hash is not None else RECOVERY_ADDITIONS if recovery else EXPECTED_RESOURCES
     resources = {}
     for resource in changes:
         if not isinstance(resource, dict):
@@ -101,6 +104,20 @@ def approved(plan: object, *, recovery: bool = False) -> bool:
         if address in creates:
             if change.get("actions") != ["create"] or change["before"] is not None:
                 return False
+        elif address == API_FUNCTION and api_package_hash is not None:
+            before, after = change["before"], change["after"]
+            unknown = change.get("after_unknown", {})
+            if (
+                change.get("actions") != ["update"]
+                or not isinstance(before, dict)
+                or not isinstance(unknown, dict)
+                or any(value for key, value in unknown.items() if key not in CODE_METADATA)
+                or before.get("source_code_hash") == api_package_hash
+                or after.get("source_code_hash") != api_package_hash
+                or {key: value for key, value in before.items() if key not in CODE_METADATA}
+                != {key: value for key, value in after.items() if key not in CODE_METADATA}
+            ):
+                return False
         elif change.get("actions") != ["no-op"] or change["before"] != change["after"]:
             return False
         resources[address] = change["after"]
@@ -118,15 +135,17 @@ def approved(plan: object, *, recovery: bool = False) -> bool:
     return True
 
 
-def main(*, recovery: bool = False) -> int:
+def main(*, recovery: bool = False, api_package_hash: str | None = None) -> int:
     try:
         plan = json.load(sys.stdin)
     except (ValueError, RecursionError):
         plan = None
-    if not approved(plan, recovery=recovery):
+    if not approved(plan, recovery=recovery, api_package_hash=api_package_hash):
         print("AWS apply blocked: saved plan does not match the approved application scope.", file=sys.stderr)
         return 1
-    if recovery:
+    if api_package_hash is not None:
+        print("Verified AWS API package plan: 18 preserved, 1 code update, 0 additions, 0 deletions.")
+    elif recovery:
         print("Verified AWS recovery plan: 8 additions, 11 preserved, 0 changes, 0 deletions.")
     else:
         print("Verified AWS application plan: 19 additions, 0 changes, 0 deletions.")
@@ -135,5 +154,7 @@ def main(*, recovery: bool = False) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--recovery", action="store_true")
-    sys.exit(main(recovery=parser.parse_args().recovery))
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--recovery", action="store_true")
+    scope.add_argument("--api-package-hash")
+    sys.exit(main(**vars(parser.parse_args())))
