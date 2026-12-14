@@ -254,7 +254,7 @@ The [guarded Azure deployment](https://github.com/ulukayalperen7/datalyzm/action
 
 ## 4. Confirm Entra configuration and enable GA4
 
-After the operator's portal update on 2026-12-13, read-only Graph queries verified `requestedAccessTokenVersion=2`, both hosted SPA URIs below, and the preserved `http://localhost:5173` URI. Both registrations remained single-tenant. The SPA declares delegated `access_as_user` and Microsoft Graph `User.Read`. Hosted sign-in, consent if prompted, and real token acceptance still need an end-to-end test after publication.
+After the operator's portal update on 2026-12-13, read-only Graph queries verified `requestedAccessTokenVersion=2`, both hosted SPA URIs below, and the preserved `http://localhost:5173` URI. Both registrations remained single-tenant. The SPA declares delegated `access_as_user` and Microsoft Graph `User.Read`. The owner later verified hosted member and invited non-admin Guest sign-in. [Owner-observed evidence](STATUS.md#owner-observed-demo-on-2026-12-13)
 
 1. In **Datalyzm-API** → Manifest, set `api.requestedAccessTokenVersion` to `2` if needed. Under **Expose an API**, confirm the existing `api://7794f600-f0e8-4025-93af-25f8f3325dff/access_as_user` delegated scope is enabled. [Entra application manifest](https://learn.microsoft.com/en-us/entra/identity-platform/reference-microsoft-graph-app-manifest)
 2. In **Datalyzm-Web** → Authentication → Single-page application, add `https://datalyzmweb68a24d37.z16.web.core.windows.net/redirect.html` plus `https://datalyzmweb68a24d37.z16.web.core.windows.net/` for sign-out. For local use, add `http://localhost:5173/redirect.html` and `http://localhost:5173/`. Keep the SPA registration single-tenant. Under **API permissions**, confirm delegated access to Datalyzm-API. Grant consent only as required by tenant policy. [MSAL redirect bridge](https://learn.microsoft.com/en-us/entra/msal/javascript/browser/redirect-bridge)
@@ -347,7 +347,7 @@ uv run python scripts/seed_analysis_key.py --secret-arn "$analysis_secret_arn" -
 
 On 2026-12-13, the existing operator profile used the AWS login credential provider. The operator used a disposable `uv run --no-project --python 3.13 --with 'boto3[crt]==1.44.23'` environment for the same helper and verified exactly one `AWSCURRENT` version via `list-secret-version-ids`. Keep the existing version. Do not retrieve its value for evidence.
 
-Run the [demo checklist](DEMO.md), including the actual browser S3 PUT, wrong-size PUT rejection in a disposable upload, completed analysis, a second user's `404`, and the GA4 Realtime event. Capture request status and CORS headers with Bearer headers and signed query parameters redacted.
+For release verification, check `/health`, authenticated listing, a direct browser PUT, the completed sample analysis, rename and reload persistence, account isolation, deletion, and the opt-in GA4 Realtime event. The deployed release has owner-observed evidence in [the status log](STATUS.md#owner-observed-demo-on-2026-12-13). For stronger live negative coverage, use a disposable upload to check wrong-size PUT rejection, and use the second account to request a known dataset ID and check for `404`. Capture status and CORS headers. Redact Bearer tokens, signed query parameters, secret values, owner IDs in object paths, and personal profile details before sharing evidence.
 
 ## 6. Pull request plans and automatic deployment
 
