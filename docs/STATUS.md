@@ -112,17 +112,19 @@ Development pass on 2026-12-12. Pre-commit review on 2026-12-13. CSE415 submissi
 | Workflows | actionlint passed. Track GitHub Actions checks on [PR #1](https://github.com/ulukayalperen7/datalyzm/pull/1/checks). Windows and Linux provider package checksums are pinned for read-only Terraform initialization |
 | Pre-commit review | Checked the requirement matrix, local documentation links, staged credential patterns and generated paths. Confirmed GA4 ID `G-TB0CHVN3F5` in the configured production bundle |
 | Supply chain | npm and the locked Lambda runtime audit reported zero known vulnerabilities. Linux x86_64 ZIPs passed architecture and size checks. Compressed sizes are 26,780,018 bytes for API and 45,898,040 bytes for analyzer. Linux import smoke tests are configured in CI |
-| Entra | Public issuer and tenant-specific JWKS URI resolved. Graph verified v2 API tokens, both hosted SPA URIs, the preserved localhost URI, and the delegated `access_as_user` and `User.Read` declarations. A live sign-in and API token test are pending |
+| Entra | Public issuer and tenant-specific JWKS URI resolved. Graph verified v2 API tokens, both hosted SPA URIs, the preserved localhost URI, and the delegated `access_as_user` and `User.Read` declarations. The owner-observed demo below confirms live sign-in and authenticated listing |
 | Costs | Published prices give about $0.68 gross for the assumed demo month. An actual bill is pending |
 
-## Required human actions
+## Owner-observed demo on 2026-12-13
 
-1. Open the [Azure site](https://datalyzmweb68a24d37.z16.web.core.windows.net/), sign in with an authorized tenant account and complete any consent prompt. Upload `samples/retail.csv` with the analytics checkbox selected. Wait for completion, open the analysis, rename the dataset, reload the list, and verify deletion after the isolation test. In a separate browser profile, use a second authorized tenant account to check that the first account's dataset is absent and its known ID returns `404`. Confirm sign-out returns to the site root. [Demo checklist](DEMO.md)
-2. Confirm Enhanced measurement and Google signals are off for `G-TB0CHVN3F5`. In GA4 Realtime, capture `dataset_analysis_completed` under **Event count by event name**. Use `GA_DEBUG` only for supplemental DebugView evidence. [Entra and GA4 steps](DEPLOYMENT.md#4-confirm-entra-configuration-and-enable-ga4)
-3. Capture redacted billing and budget screenshots and record the [ten-minute demonstration](DEMO.md). Add the real Entra, S3 → Lambda → DynamoDB, isolation, deletion, and GA4 evidence to the [requirements matrix](REQUIREMENTS.md).
+- The owner signed in as a tenant member and listed datasets. A CSV upload triggered automatic analysis and showed 6 rows, 4 columns, 1 missing value, completeness, numeric summaries, and category frequencies. The owner renamed it to **Retail Demo 2026** and confirmed persistence after reload.
+- An external university account was rejected before invitation. The owner invited it as a non-admin Guest. It signed in in a separate incognito session and saw an empty list while the member retained access. A known-ID cross-user API request was outside the live walkthrough. Automated authorization tests cover that case.
+- After deleting the dataset, the owner saw zero objects in S3. The bucket had all public-access blocks, bucket-owner enforcement, no public ACLs, and a policy denying insecure transport. The PUT notification with `datasets/` prefix and `.csv` suffix targeted `datalyzm-demo-analyzer`. The Lambda console showed the S3 trigger. The owner observed one invocation, zero errors, one asynchronous event, and approximately 1046.4 ms of execution. [Trigger and CloudWatch charts](evidence/cloudwatch-analysis.png)
+- The owner confirmed DynamoDB `ACTIVE`, on-demand capacity, and the `owner`/`id` keys. API Gateway's `$default` route integrated `datalyzm-demo-api` with Lambda proxy format 2.0. Secrets Manager contained the analysis secret and showed retrieval metadata. The secret value was kept private.
+- GA4 Realtime showed `dataset_analysis_completed` with count 1. The owner confirmed Enhanced Measurement, Google Signals, and user-provided data collection were disabled, with email redaction enabled. [Realtime event](evidence/ga4-custom-event.png)
 
-## Mandatory submission closeout
+## Submission closeout
 
-- Verify live Microsoft Entra sign-in, database CRUD, CSV upload, event-driven analysis, and the custom event in GA4 Realtime. Record the demo before cleanup.
-- Review the README against every instructor requirement. Include actual cost screenshots and justify the operator-created resources and permissions.
-- Clean the repository and run separately approved infrastructure teardown after the demo recording. Disable automatic deployment first. Verify the cleanup and billing afterward.
+- The owner supplied the official recorded demo. Anonymous Drive preview and MP4 metadata verified it opens and lasts approximately 8:58. All six evidence PNGs were visually reviewed after masking account and email fragments and cropping the GA4 card. Each published copy decodes and has no text or EXIF chunks. [Demo video](../README.md#demo-video) · [Cost evidence and coverage limit](COSTS.md#december-billing-snapshot)
+- Keep the release available for grading. The owner can confirm the AWS management budget's linked-account scope without changing settings. Final invoices and credit eligibility remain unconfirmed. [Requirements matrix](REQUIREMENTS.md)
+- Run teardown only after approval and after the environment is no longer needed. Disable automatic deployment first, back up state, and verify billing after cleanup. [Teardown](DEPLOYMENT.md#rollback-and-cleanup)

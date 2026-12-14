@@ -1,5 +1,7 @@
 .venv/
 .tools/
+/.aws/
+/.azure/
 .uv-cache/
 .npm-cache/
 build/
@@ -22,6 +24,10 @@ __pycache__/
 *.zip
 *.pem
 *.key
+*.pfx
+*.p12
+.terraformrc
+terraform.rc
 crash.log
 coverage/
 playwright-report/
