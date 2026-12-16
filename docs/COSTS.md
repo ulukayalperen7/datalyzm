@@ -40,7 +40,7 @@ The AWS Payment Cryptography entry is unresolved. A repository and configuration
 
 The project member account reported zero member-owned budgets and a separate organization management account. In December CloudTrail Event History, the member account returned two `ListKeys` and two `ListAliases` events in Northern Virginia, all successful and read-only. Oregon returned zero events. An organization policy denied the other attempted regional lookups. This establishes that somebody listed service metadata in the member account. The events do not attribute the USD 0.03 management usage total or show key creation, and the investigation did not change any service resources or organization policy.
 
-Until teardown, the secret's roughly USD 0.40/month gross fee and storage costs can continue. The state-only Azure estimate is below USD 0.01 gross per month at the documented usage. Charges can lag, and separate account usage may continue after the project is removed. Confirm post-shutdown totals in the next billing snapshot.
+After shutdown, the project inventory showed no remaining billable Datalyzm infrastructure. The tagged analysis secret is in its recovery window and AWS waives storage charges while a secret is scheduled for deletion. Prior usage can still post later, and the Payment Cryptography entry and any other account usage still require the payer billing view. Verify final totals against the next billing snapshot. [Shutdown evidence](STATUS.md#shutdown-execution) · [Secrets Manager deletion and charges](https://docs.aws.amazon.com/secretsmanager/latest/userguide/manage_delete-secret.html)
 
 ## Operating limits
 
