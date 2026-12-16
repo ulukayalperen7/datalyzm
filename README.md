@@ -1,6 +1,8 @@
 # Datalyzm
 
-Datalyzm is a serverless CSV analysis workspace built for CSE415 Fundamentals of Cloud Computing at Akdeniz University. Users sign in with Microsoft Entra ID, upload a private CSV, and view data completeness, numeric summaries, and category frequencies. Each user can list, open, rename, and delete their own datasets. [Hosted workspace](https://datalyzmweb68a24d37.z16.web.core.windows.net/) · [API health](https://cu90csijo8.execute-api.eu-north-1.amazonaws.com/health)
+Datalyzm is a serverless CSV analysis workspace built for CSE415 Fundamentals of Cloud Computing at Akdeniz University. Users sign in with Microsoft Entra ID, upload a private CSV, and view data completeness, numeric summaries, and category frequencies. Each user can list, open, rename, and delete their own datasets.
+
+The submitted application deployment has been retired. The recorded demo remains available, and the runbook explains how to deploy a fresh environment. [Shutdown record](docs/STATUS.md#shutdown-execution) · [Redeployment](docs/DEPLOYMENT.md#redeploy-after-retirement)
 
 ## Demo video
 
